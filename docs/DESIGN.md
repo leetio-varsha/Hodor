@@ -125,7 +125,20 @@ Proactive announcements watch agent status through `herdr-app ls`.
 Checked against a sandbox terminal: read-only questions, a level-1 send that ran after the
 window, a level-3 merge that waited for the code word and was cancelled.
 
-## Plan
+## Voice, front end B (2026-12-09)
+
+`src/hodor/voice.py`, Pipecat 1.18: LocalAudioTransport -> ElevenLabs Scribe v2 Realtime
+(ru) -> LLMUserAggregator (Silero VAD; default stop strategy = Smart Turn v3) -> a sink that
+drops context frames -> ElevenLabs Flash v2.5 (voice Brian, `HODOR_VOICE`) -> output.
+`on_user_turn_stopped` feeds the text to the core; `say` queues a `TTSSpeakFrame`. Barge-in
+comes from the aggregator's interruptions. A session ends after `HODOR_IDLE` s (300) without
+speech or on «Ходор, спи».
+
+First live run: the whole chain worked, and it showed why the wake word comes first: the
+microphone took in a conversation in the room, sent it to Scribe and Claude, and Hodor
+answered it. Stopgap: the prompt tells Hodor to stay silent on speech not meant for him
+(checked in text). Also fixed: Hodor spoke in the feminine; now masculine, no name.
+
 
 1. Core: Herdr tools, gate, announcements (done, text); wake word and the Herdr toggle next.
 2. Front end A on the core (ElevenLabs agent; Claude as its LLM — whether Claude is in
