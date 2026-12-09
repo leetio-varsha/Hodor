@@ -98,9 +98,31 @@ Proactive announcements watch agent status through `herdr-app ls`.
 - **Trap:** A bills every connected minute. Left connected all day (8 h x 22 days) that is
   ~10,500 min ≈ $850/month. Hence the wake word + session window in both front ends.
 
+## Core (built 2026-12-09, text console)
+
+- `src/hodor/herdr.py`: sessions from `hc ls` + `hc get` (status, the agent's own status line,
+  title, space/tab); `hc read`, `hc send` (with `--force` only for a blocked agent, after
+  confirmation), `herdr-app do pane.focus`, `herdr-app do tab.new`; `hc events` stream.
+  Hodor's own terminal (`HC_TERMINAL_ID`) is never listed, read or written to.
+- `src/hodor/gate.py`: the four levels; risky stems (ru/en) with safe look-alikes
+  (продолжай is not прод); the user's answer is parsed by code: "да" at level 2, only
+  «подтверждаю» at level 3 (a plain "да" there gets a reminder and the action keeps waiting),
+  any "нет/стоп" cancels; a pending action expires after 45 s; a non-answer drops a level
+  2-3 action. 40 tests.
+- `src/hodor/core.py`: one persistent Agent SDK session with five in-process tools
+  (list/read/send/show/open). Tools that act only queue a `Pending`; Hodor speaks the
+  read-back itself and the model's words after queuing are dropped. The prompt forbids
+  replacing Yuri's request with another command (seen in testing: a merge request turned
+  into a "safe" status check).
+- `src/hodor/announcer.py`: a session turning done / blocked / error, held for 2 s, is
+  announced with its status line; the same message is not repeated within 60 s.
+
+Checked against a sandbox terminal: read-only questions, a level-1 send that ran after the
+window, a level-3 merge that waited for the code word and was cancelled.
+
 ## Plan
 
-1. Core: Herdr tools, gate, announcements, wake word, Herdr toggle.
+1. Core: Herdr tools, gate, announcements (done, text); wake word and the Herdr toggle next.
 2. Front end A on the core (ElevenLabs agent; Claude as its LLM — whether Claude is in
    ElevenLabs' model list or needs the custom-LLM route is unverified).
 3. Front end B on the core (Pipecat; start from kwindla/macos-local-voice-agents and swap

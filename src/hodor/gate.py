@@ -1,0 +1,152 @@
+"""The confirmation gate. Sessions run with --dangerously-skip-permissions, so this is the
+only thing between a misheard sentence and an action.
+
+Levels (docs/DESIGN.md):
+  0 RUN          read-only: status, summaries, showing a session, opening a session
+  1 WINDOW       an ordinary instruction to a session: read back, sent after a short window
+                 unless the user says stop
+  2 ASK          answering an agent that waits for a person, or anything unclear: read back,
+                 sent only after "да"
+  3 CODE_WORD    merge, push, deploy, prod, delete, messages to people, money: read back,
+                 sent only after "подтверждаю"
+
+Rules here set the floor. The model may ask for a higher level, never a lower one. Whether
+the user confirmed is decided here, from the user's own words, never by the model.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from enum import IntEnum
+
+
+class Level(IntEnum):
+    RUN = 0
+    WINDOW = 1
+    ASK = 2
+    CODE_WORD = 3
+
+
+WINDOW_SECONDS = 3.0
+# A confirmation is only good for a while: an old "да" must not fire a forgotten action.
+PENDING_TTL = 45.0
+CODE_WORD = "подтверждаю"
+
+# Stems, matched at word starts, case-insensitive; Russian and English, spoken and typed.
+_RISKY = [
+    # git and releases
+    r"merge", r"мерж", r"мердж", r"смерж", r"смердж", r"вмерж",
+    r"push", r"пуш", r"запуш", r"force", r"форс",
+    r"rebase", r"ребейз", r"reset", r"ресет",
+    r"deploy", r"деплой", r"задеплой", r"выкат", r"release", r"релиз", r"зарелиз",
+    r"rollback", r"откат",
+    r"prod", r"прод",  # prod, production, прод, продакшн (not продолжай: see _SAFE)
+    r"tag", r"тег",
+    # destruction
+    r"delete", r"удал", r"снес", r"сотр", r"drop", r"дроп", r"truncate",
+    r"rm\s+-", r"wipe", r"очист", r"purge",
+    r"migrat", r"миграц", r"накат",
+    # secrets
+    r"secret", r"секрет", r"token", r"токен", r"парол", r"password", r"ключ",
+    # people and the outside world
+    r"slack", r"слак", r"jira", r"джир", r"telegram", r"телеграм", r"тг\b",
+    r"email", r"письм", r"почт", r"отправь (ему|ей|им|в канал|клиент)",
+    r"напиши (ему|ей|им|в канал|клиент)", r"опубликуй", r"publish", r"запость", r"post\b",
+    r"\bmr\b", r"\bpr\b", r"пулл?-?реквест", r"pull request", r"merge request",
+    # money
+    r"оплат", r"плат[её]ж", r"заплат", r"перевед", r"refund", r"возврат", r"invoice",
+    r"счёт", r"счет", r"billing", r"биллинг", r"budget", r"бюджет", r"деньг", r"money",
+]
+# Words that start like a risky stem but are not risky.
+_SAFE = [r"продолж", r"продум", r"продукт", r"проду", r"тегир"]
+
+_RISKY_RE = re.compile(r"(?<![\w-])(" + "|".join(_RISKY) + r")", re.IGNORECASE)
+_SAFE_RE = re.compile(r"(?<![\w-])(" + "|".join(_SAFE) + r")", re.IGNORECASE)
+
+_YES = {"да", "ага", "угу", "давай", "отправляй", "отправь", "жми", "yes", "yep", "go", "ок", "окей", "ok"}
+_NO = {"нет", "стоп", "стой", "отмена", "отмени", "не", "не надо", "погоди", "подожди",
+       "no", "stop", "cancel", "wait"}
+
+
+def risky_words(text: str) -> list[str]:
+    """The risky stems found in `text`, ignoring the known safe look-alikes."""
+    found = []
+    for m in _RISKY_RE.finditer(text):
+        tail = text[m.start():]
+        if _SAFE_RE.match(tail):
+            continue
+        found.append(m.group(0).lower())
+    return found
+
+
+def assess(text: str, *, target_state: str | None, ambiguous: bool = False,
+           verbatim: bool = True, unsure: bool = False, hint: int = 0) -> tuple[Level, str]:
+    """The level for sending `text` to a session, and why."""
+    reasons = []
+    level = Level.WINDOW
+    words = risky_words(text)
+    if words:
+        level = Level.CODE_WORD
+        reasons.append("опасные слова: " + ", ".join(sorted(set(words))))
+    if target_state == "blocked":
+        level = max(level, Level.ASK)
+        reasons.append("агент ждёт ответа человека")
+    if ambiguous:
+        level = max(level, Level.ASK)
+        reasons.append("подходит больше одной сессии")
+    if not verbatim:
+        level = max(level, Level.ASK)
+        reasons.append("это не дословно твои слова")
+    if unsure:
+        level = max(level, Level.ASK)
+        reasons.append("не уверен, что расслышал")
+    if hint > level:
+        level = Level(min(hint, Level.CODE_WORD))
+        reasons.append("модель просит осторожности")
+    return level, "; ".join(reasons) or "обычная просьба"
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^\w\s-]", " ", text.lower()).strip()
+
+
+def answer(text: str, level: Level) -> str:
+    """How the user's utterance answers a pending action: 'yes', 'no' or 'other'.
+
+    'yes' needs the code word at level 3, a short yes at level 2. A 'no' word anywhere
+    cancels. Anything longer than a short reply is 'other': a new request, not an answer.
+    """
+    t = _norm(text)
+    words = t.split()
+    if not words:
+        return "other"
+    if any(w in _NO for w in words) or t in _NO:
+        return "no"
+    if level >= Level.CODE_WORD:
+        return "yes" if CODE_WORD in words and len(words) <= 4 else "other"
+    if len(words) <= 3 and any(w in _YES for w in words):
+        return "yes"
+    return "other"
+
+
+@dataclass
+class Pending:
+    address: str
+    where: str
+    text: str
+    level: Level
+    reason: str
+    force: bool = False      # the agent is blocked: hc send needs --force
+    since: float = field(default_factory=time.monotonic)
+
+    def expired(self) -> bool:
+        return time.monotonic() - self.since > PENDING_TTL
+
+    def readback(self) -> str:
+        if self.level == Level.WINDOW:
+            return f"Отправляю в {self.where}: «{self.text}». Скажи «стоп», чтобы отменить."
+        if self.level == Level.ASK:
+            return f"Отправить в {self.where}: «{self.text}»? Скажи «да» или «нет»."
+        return (f"Это рискованно ({self.reason}). Отправить в {self.where}: «{self.text}»? "
+                f"Скажи «{CODE_WORD}», чтобы отправить.")

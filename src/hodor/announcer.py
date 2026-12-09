@@ -1,0 +1,74 @@
+"""Hodor speaks first: when an agent finishes a turn or starts waiting for a person.
+
+Watches `hc events` and reports a session whose status turns `done` or `blocked`, using
+the agent's own status line. Hodor's own terminal and plain shells are ignored.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
+
+from . import herdr
+
+# Agents flip between states quickly; a state must hold this long before it is reported.
+SETTLE = 2.0
+# The same session is not reported again within this window unless its message changed.
+QUIET = 60.0
+
+
+def phrase(s: herdr.Session) -> str | None:
+    msg = (s.msg or s.title or "").strip()
+    if s.state == "blocked":
+        return f"{s.space} ждёт тебя" + (f": {msg}" if msg else ".")
+    if s.state == "done":
+        return f"{s.space} закончил" + (f": {msg}" if msg else ".")
+    if s.state == "error":
+        return f"{s.space}: ошибка" + (f", {msg}" if msg else ".")
+    return None
+
+
+class Announcer:
+    def __init__(self, say: Callable[[str], Awaitable[None]]):
+        self.say = say
+        self.state: dict[str, str | None] = {}
+        self.last: dict[str, tuple[float, str]] = {}
+        self._timers: dict[str, asyncio.Task] = {}
+
+    async def run(self) -> None:
+        first = True
+        async for event in herdr.events():
+            for raw in event.get("terminals") or []:
+                if raw.get("address") == herdr.SELF or raw.get("state") != "live":
+                    continue
+                s = herdr._session(raw)
+                before = self.state.get(s.address)
+                self.state[s.address] = s.state
+                if first or not s.is_agent or s.state == before:
+                    continue
+                if s.state in ("done", "blocked", "error") and before in ("working", "idle", None):
+                    self._later(s)
+                elif s.address in self._timers:
+                    self._timers.pop(s.address).cancel()  # went back to work before settling
+            first = False  # the first event is a snapshot of what already was
+
+    def _later(self, s: herdr.Session) -> None:
+        old = self._timers.pop(s.address, None)
+        if old:
+            old.cancel()
+
+        async def fire():
+            await asyncio.sleep(SETTLE)
+            self._timers.pop(s.address, None)
+            if self.state.get(s.address) != s.state:
+                return
+            text = phrase(s)
+            if not text:
+                return
+            seen = self.last.get(s.address)
+            if seen and time.monotonic() - seen[0] < QUIET and seen[1] == text:
+                return
+            self.last[s.address] = (time.monotonic(), text)
+            await self.say(text)
+
+        self._timers[s.address] = asyncio.create_task(fire())

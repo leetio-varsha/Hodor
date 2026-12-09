@@ -1,0 +1,148 @@
+"""Herdr and hc: what the sessions are doing, and the few ways Hodor acts on them.
+
+Everything goes through Herdr's own CLIs (`hc`, `herdr-app`); nothing here types into a
+terminal except `send`, and only the gate (gate.py) decides when `send` runs.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from dataclasses import dataclass
+
+# Hodor's own terminal, if it runs inside Herdr: never listed, announced or written to.
+SELF = os.environ.get("HC_TERMINAL_ID")
+
+
+@dataclass
+class Session:
+    address: str        # hc terminal id, e.g. "t8"
+    where: str          # "Space / Tab"
+    app: str            # claude-code, kimi-code, zsh, ...
+    state: str | None   # idle | working | done | blocked | error | None (plain programs)
+    msg: str | None     # the agent's own one-line status
+    title: str | None
+    cwd: str | None
+    space_id: str | None
+    tab_id: str | None
+
+    @property
+    def space(self) -> str:
+        return self.where.split(" / ")[0]
+
+    @property
+    def is_agent(self) -> bool:
+        return self.state is not None or self.app not in ("zsh", "bash", "fish", "sh")
+
+    def line(self) -> str:
+        bits = [f"{self.address}", self.where, self.app, self.state or "-"]
+        if self.title:
+            bits.append(f"«{self.title}»")
+        if self.msg:
+            bits.append(f"says: {self.msg}")
+        return " | ".join(bits)
+
+
+class HerdrError(RuntimeError):
+    pass
+
+
+async def _run(*argv: str, timeout: float = 15) -> str:
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise HerdrError(f"{argv[0]} {argv[1]}: timed out")
+    if proc.returncode != 0:
+        raise HerdrError(f"{' '.join(argv[:2])}: {err.decode().strip()[:300] or 'failed'}")
+    return out.decode()
+
+
+def _session(d: dict) -> Session:
+    status = d.get("status") or {}
+    if isinstance(status, str):  # `hc ls` gives the bare state
+        status = {"state": status}
+    labels = d.get("labels") or {}
+    fg = d.get("foreground") or {}
+    app = status.get("app") or d.get("agent") or (fg.get("argv") or ["?"])[0].rsplit("/", 1)[-1]
+    return Session(
+        address=d["address"],
+        where=labels.get("where") or d.get("where") or d["address"],
+        app=app,
+        state=status.get("state"),
+        msg=status.get("msg"),
+        title=d.get("title"),
+        cwd=d.get("cwd"),
+        space_id=labels.get("herdr.space"),
+        tab_id=labels.get("herdr.tab"),
+    )
+
+
+async def sessions() -> list[Session]:
+    """Every live terminal but Hodor's own, with each agent's status line."""
+    listed = json.loads(await _run("hc", "ls", "--json"))["terminals"]
+    addrs = [t["address"] for t in listed if t.get("state") == "live" and t["address"] != SELF]
+    details = await asyncio.gather(*(_run("hc", "get", a, "--json") for a in addrs), return_exceptions=True)
+    out = []
+    for a, d in zip(addrs, details):
+        if isinstance(d, Exception):
+            continue
+        out.append(_session(json.loads(d)))
+    return out
+
+
+async def read(address: str, lines: int = 60) -> str:
+    """The terminal's screen plus recent history, as text."""
+    if address == SELF:
+        raise HerdrError("that is Hodor's own terminal")
+    return await _run("hc", "read", address, "--lines", str(max(5, min(lines, 400))))
+
+
+async def send(address: str, text: str, *, force: bool = False) -> str:
+    """Paste `text` into the terminal and press Enter. Only the gate calls this."""
+    if address == SELF:
+        raise HerdrError("that is Hodor's own terminal")
+    argv = ["hc", "send", "--json"] + (["--force"] if force else []) + [address, text]
+    return await _run(*argv)
+
+
+async def show(address: str) -> None:
+    """Bring the terminal's space, tab and pane to the front in Herdr."""
+    await _run("herdr-app", "do", "pane.focus", "--terminal", address)
+
+
+async def open_session(*, space_id: str | None, name: str | None, folder: str | None,
+                       argv: list[str] | None, task: str | None) -> str:
+    """A new tab, optionally running an agent with a first message."""
+    cmd = ["herdr-app", "do", "tab.new", "--focus", "false"]
+    if space_id:
+        cmd += ["--space", space_id]
+    if name:
+        cmd += ["--name", name]
+    if folder:
+        cmd += ["--folder", folder]
+    if argv:
+        cmd += ["--argv", json.dumps(argv)]
+    if task:
+        cmd += ["--task", task]
+    return await _run(*cmd)
+
+
+async def events():
+    """Live terminal snapshots from `hc events --json`, one dict per change."""
+    proc = await asyncio.create_subprocess_exec(
+        "hc", "events", "--json", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    try:
+        assert proc.stdout
+        async for raw in proc.stdout:
+            try:
+                yield json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+    finally:
+        if proc.returncode is None:
+            proc.kill()
