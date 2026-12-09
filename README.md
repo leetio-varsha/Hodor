@@ -39,5 +39,7 @@ toggle) is shared.
 
 ## Secrets
 
-Keys never go into this repo. They live in Bitwarden / `~/.vault/hodor/` and reach the
-process as environment variables; `.env.example` lists the names only.
+Keys never go into this repo. `src/hodor/secrets.py` takes a key from the environment or,
+when unset, from its Bitwarden item (the vault must be unlocked: `bw unlock --raw >
+~/.bw_session`). Claude needs no key: it runs on the Claude subscription through the Agent
+SDK, and `ANTHROPIC_API_KEY` must stay unset.
