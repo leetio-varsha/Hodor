@@ -30,8 +30,30 @@ mic -> wake word (local) -> VAD + turn detection -> speech-to-text
 
 ## Brain and tools
 
-Claude through the Anthropic API. Default `claude-haiku-5-5` (fast, cheap); escalate to
-`claude-sonnet-5-5` for long output summaries or ambiguous commands.
+Claude through the **Claude Agent SDK on Yuri's Claude subscription**, not an API key. Since
+2026-06-15 Pro/Max plans carry a monthly Agent SDK credit that covers the Agent SDK and
+`claude -p` (https://support.claude.com/en/articles/15036540-use-the-agent-sdk-with-your-claude-plan);
+API keys are for products serving other people
+(https://code.claude.com/docs/en/legal-and-compliance). Hodor is personal, so the
+subscription fits. `ANTHROPIC_API_KEY` must stay unset, or the SDK bills the API instead.
+
+One persistent `ClaudeSDKClient` session, no built-in tools, no settings files
+(`setting_sources=[]`), a short system prompt. Default `haiku` at effort `low`; `sonnet` for
+long output summaries or ambiguous commands.
+
+### Measured latency (2026-12-09, `scripts/latency_probe.py`, Agent SDK 0.2.190)
+
+Short spoken-style Russian turns, time to the first text token:
+
+| Model | effort default | effort low |
+|---|---|---|
+| claude-haiku-5-5 | 0.9-1.6 s, one 5.6 s outlier | 1.0-1.2 s, one 2.2 s |
+| claude-sonnet-5-5 | 1.2-2.5 s, one 6.3 s outlier | 1.3-2.0 s |
+
+First connect ~4 s cold, ~0.2 s warm (once per Hodor start). Expected voice-to-voice with
+Haiku/low: speech-to-text finalisation + ~1.1 s + first TTS audio, roughly 1.5-2 s; to
+measure end to end. Note: with `setting_sources=[]` a Sonnet answer still addressed Yuri by
+name, so some account or memory context reaches the session anyway (cause unverified).
 
 Tools over Herdr's CLI:
 
