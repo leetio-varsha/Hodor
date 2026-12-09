@@ -36,21 +36,38 @@ class Announcer:
         self._timers: dict[str, asyncio.Task] = {}
 
     async def run(self) -> None:
-        first = True
+        # `hc events`: first a snapshot {"terminals": [...]}, then JSON-RPC notifications
+        # {"method": "event", "params": {"terminal", "type", "data", "seq"}} per fact change
+        # (status, title, labels, ...), "heartbeat" every 15 s, "missed" + a new snapshot if
+        # we fall behind. On a status change the session is re-read with `hc get`.
         async for event in herdr.events():
-            for raw in event.get("terminals") or []:
-                if raw.get("address") == herdr.SELF or raw.get("state") != "live":
-                    continue
-                s = herdr._session(raw)
-                before = self.state.get(s.address)
-                self.state[s.address] = s.state
-                if first or not s.is_agent or s.state == before:
-                    continue
-                if s.state in ("done", "blocked", "error") and before in ("working", "idle", None):
-                    self._later(s)
-                elif s.address in self._timers:
-                    self._timers.pop(s.address).cancel()  # went back to work before settling
-            first = False  # the first event is a snapshot of what already was
+            if "terminals" in event:  # snapshot: remember, never announce
+                for raw in event["terminals"]:
+                    if raw.get("state") == "live":
+                        self.state[raw["address"]] = herdr._session(raw).state
+                continue
+            params = event.get("params") or {}
+            if event.get("method") != "event" or params.get("type") != "status":
+                continue
+            address = params.get("terminal")
+            if not address or address == herdr.SELF:
+                continue
+            try:
+                s = await herdr.get(address)
+            except herdr.HerdrError:
+                continue
+            self.seen(s)
+
+    def seen(self, s: herdr.Session) -> None:
+        """A fresh look at one session: announce it if it just stopped for a reason."""
+        before = self.state.get(s.address)
+        self.state[s.address] = s.state
+        if not s.is_agent or s.state == before:
+            return
+        if s.state in ("done", "blocked", "error") and before not in ("done", "blocked", "error"):
+            self._later(s)
+        elif s.address in self._timers:
+            self._timers.pop(s.address).cancel()  # went back to work before settling
 
     def _later(self, s: herdr.Session) -> None:
         old = self._timers.pop(s.address, None)
