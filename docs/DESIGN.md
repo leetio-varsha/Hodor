@@ -116,6 +116,11 @@ Proactive announcements watch agent status through `herdr-app ls`.
   into a "safe" status check).
 - `src/hodor/announcer.py`: a session turning done / blocked / error, held for 2 s, is
   announced with its status line; the same message is not repeated within 60 s.
+  `hc events` sends one snapshot `{"terminals": [...]}`, then JSON-RPC notifications
+  `{"method": "event", "params": {"terminal", "type", "data", "seq"}}` per fact change
+  (status, title, labels, ...) and `heartbeat` every 15 s; on a `status` event the session is
+  re-read with `hc get`. Checked live: a probe agent stuck on the folder-trust dialog was
+  announced as "... ждёт тебя: trust this folder".
 
 Checked against a sandbox terminal: read-only questions, a level-1 send that ran after the
 window, a level-3 merge that waited for the code word and was cancelled.

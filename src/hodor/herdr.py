@@ -94,6 +94,11 @@ async def sessions() -> list[Session]:
     return out
 
 
+async def get(address: str) -> Session:
+    """One terminal, freshly read."""
+    return _session(json.loads(await _run("hc", "get", address, "--json")))
+
+
 async def read(address: str, lines: int = 60) -> str:
     """The terminal's screen plus recent history, as text."""
     if address == SELF:
