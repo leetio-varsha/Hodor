@@ -1,0 +1,111 @@
+# Hodor design
+
+Decisions taken so far (2026-12-09) and the open points. Facts about outside services carry
+a source; anything not checked is marked "unverified".
+
+## Goal
+
+As hands-free as possible: no key presses in normal use. Talk to the agent sessions in
+Herdr, hear answers, get told when an agent needs attention.
+
+## Pipeline
+
+```
+mic -> wake word (local) -> VAD + turn detection -> speech-to-text
+    -> Claude with Herdr tools + confirmation gate
+    -> text-to-speech (streaming, interruptible) -> speakers
+```
+
+- **Wake word, local and free:** "Эй, Ходор" (two syllables alone would misfire more;
+  unverified, to measure). Candidates: Picovoice Porcupine (custom word in its Console,
+  needs an AccessKey) or openWakeWord / livekit-wakeword (open; on Apple Silicon use the
+  TFLite backend, the ONNX one returns near-zero scores, openWakeWord#336).
+- **Session window:** the cloud connection opens on the wake word and closes after
+  20-30 s of silence. This is what keeps the bill sane (see Costs).
+- **Turn detection:** a fixed silence threshold interrupts on "эээ...". Front end B uses
+  Pipecat Smart Turn v3 (audio model on raw PCM, hears intonation and fillers, BSD-2);
+  front end A uses ElevenLabs' own turn-taking model.
+- **Barge-in:** speaking while Hodor talks stops its speech.
+- **Echo:** headphones first; macOS voice-processing echo cancellation later.
+
+## Brain and tools
+
+Claude through the Anthropic API. Default `claude-haiku-5-5` (fast, cheap); escalate to
+`claude-sonnet-5-5` for long output summaries or ambiguous commands.
+
+Tools over Herdr's CLI:
+
+| Tool | Under the hood |
+|---|---|
+| `list_sessions` | `herdr-app ls` (spaces, tabs, terminals, agent status) |
+| `read_session(terminal, lines)` | `hc read <t> --lines N` |
+| `send_to_session(terminal, text)` | `hc send <t> "<text>"` — through the gate |
+| `open_session(space, folder, argv)` | `herdr-app do tab.new ...` |
+| `show(space/tab)` | `herdr-app do space.select / tab.select` |
+
+## Confirmation gate
+
+Sessions keep `--dangerously-skip-permissions`; Hodor is the gate. Code rules set the
+floor; the model may raise a level when unsure, never lower it below the rule.
+
+| Level | Covers | Behaviour |
+|---|---|---|
+| 0 Run | status, summaries, switching spaces/tabs, opening a session | at once |
+| 1 Cancel window | an ordinary instruction to a session ("tell Zoria to continue") | reads back "sending to Zoria: ...", sends after 3 s; "stop"/"no" cancels |
+| 2 Ask | answering an agent's question in a session (choice menus, plan approval) | reads back target and exact text, waits for "yes" |
+| 3 Code word | merge, push, deploy, prod, delete, reset/force/drop, migrations, messages to people (Slack, Jira, Telegram), money | reads back action and target, waits for "подтверждаю"; a plain "yes" does not count |
+
+Level 1 becomes 2 when the transcript has low confidence, when two sessions match the
+target, or when the text to send is a paraphrase rather than what was said.
+
+## Herdr integration
+
+Only a switch in Herdr: a toggle in the glass layout (a button plus a key) that turns the
+mode on and off and shows the state (off / listening / thinking / speaking). It talks to the
+Hodor process; the voice pipeline runs outside Herdr (a mod cannot open the microphone).
+Proactive announcements watch agent status through `herdr-app ls`.
+
+## Costs (third-party figures, Oct-Dec 2026; check elevenlabs.io/pricing)
+
+- ElevenLabs plans: Free 0, Starter $6, Creator $22, Pro $99, Scale $299 a month;
+  agent minutes included 15 / 75 / 275 / 1,238 / 3,738; $0.08/min beyond, LLM extra.
+- Scribe v2 Realtime $0.39/hour; Flash TTS $0.04-0.05 per 1,000 characters.
+- Claude (Anthropic API, per 1M tokens in/out): Haiku 5.5 $0.10 / $0.50,
+  Sonnet 5.5 $2 / $10.
+- Estimate at ~1 h of talk per working day: A ≈ $110-135/month, B ≈ $25-50/month.
+- **Trap:** A bills every connected minute. Left connected all day (8 h x 22 days) that is
+  ~10,500 min ≈ $850/month. Hence the wake word + session window in both front ends.
+
+## Plan
+
+1. Core: Herdr tools, gate, announcements, wake word, Herdr toggle.
+2. Front end A on the core (ElevenLabs agent; Claude as its LLM — whether Claude is in
+   ElevenLabs' model list or needs the custom-LLM route is unverified).
+3. Front end B on the core (Pipecat; start from kwindla/macos-local-voice-agents and swap
+   in Claude, Scribe and ElevenLabs TTS).
+4. Same Russian scenario set for both: hesitations ("эээ, скажи... нет, Зории"),
+   barge-in, wrong-session ambiguity, latency voice-to-voice.
+
+## Open
+
+- Russian accuracy and latency of Scribe v2 Realtime and of ElevenLabs turn-taking:
+  not published, to measure.
+- Wake word engine: Porcupine vs openWakeWord.
+- Wording of the confirmations and the cancel window length.
+
+## Sources
+
+- Claude voice mode uses ElevenLabs for TTS:
+  https://the-decoder.com/anthropics-claude-uses-elevenlabs-technology-for-speech-features-rather-than-an-in-house-model/
+- Claude voice mode update 2026-07-23 (models, tools, languages; no Russian):
+  https://claude.com/changelog/voice-mode-models-tools-languages
+- Pipecat Smart Turn: https://github.com/pipecat-ai/smart-turn
+- LiveKit turn detector: https://pypi.org/project/livekit-plugins-turn-detector
+- Scribe v2 Realtime in Agents: https://elevenlabs.io/blog/scribe-v2-realtime-in-elevenlabs-agents
+- Local Pipecat voice agent on macOS: https://github.com/kwindla/macos-local-voice-agents
+- Wake words: https://picovoice.ai/docs/porcupine/ ,
+  https://github.com/livekit/livekit-wakeword ,
+  https://hermes-agent.nousresearch.com/docs/user-guide/features/wake-word
+- Pricing: https://www.cloudzero.com/blog/elevenlabs-pricing/ ,
+  https://www.stork.ai/blog/elevenlabs-agents-pricing-2026 ,
+  https://www.stork.ai/blog/elevenlabs-speech-to-text-scribe-2026
