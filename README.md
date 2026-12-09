@@ -4,7 +4,21 @@ A hands-free voice assistant for the agent sessions running in [Herdr](https://h
 Say "Hey Hodor", ask what the sessions are doing, tell one of them what to do next, and
 hear the answer. Hodor also speaks up on its own when an agent finishes or waits for you.
 
-Status: design. No code yet; see [docs/DESIGN.md](docs/DESIGN.md).
+Status: the core works in a text console; voice comes next. Design: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Try it (text, no voice yet)
+
+```sh
+uv sync
+uv run hodor sessions   # what every session is doing
+uv run hodor chat       # talk by typing; announcements appear as they happen
+uv run hodor watch      # only the announcements
+uv run pytest           # the confirmation gate's rules
+```
+
+Needs Herdr running and a logged-in Claude Code (the Agent SDK uses the Claude
+subscription). `ANTHROPIC_API_KEY` must be unset. `HODOR_MODEL` (default `haiku`) and
+`HODOR_EFFORT` (default `low`) pick the model.
 
 ## What it does
 
