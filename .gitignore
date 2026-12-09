@@ -1,0 +1,22 @@
+# Secrets never live in the repo: keys stay in Bitwarden / ~/.vault/hodor
+.env
+.env.*
+!.env.example
+*.pem
+*.p8
+*.key
+*.ppn
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local runs
+logs/
+recordings/
+*.wav
+.DS_Store

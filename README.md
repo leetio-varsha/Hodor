@@ -1,2 +1,43 @@
 # Hodor
-Hands-free voice control for coding agent sessions on macOS: wake word, voiceprint, and a confirmation gate written in code. Pipecat + Claude, Russian speech, local TTS.
+
+A hands-free voice assistant for the agent sessions running in [Herdr](https://herdr.dev).
+Say "Hey Hodor", ask what the sessions are doing, tell one of them what to do next, and
+hear the answer. Hodor also speaks up on its own when an agent finishes or waits for you.
+
+Status: design. No code yet; see [docs/DESIGN.md](docs/DESIGN.md).
+
+## What it does
+
+- **Listens without hands.** A local wake word ("Hey Hodor") opens a conversation; it
+  closes after a stretch of silence. Turn detection understands pauses and filler words,
+  so it does not cut in while you think.
+- **Knows the sessions.** Status of every space, tab and agent; a short spoken summary of
+  what a session printed; which agents are working, done or blocked.
+- **Acts on them.** Sends an instruction to a session, answers an agent's question, opens
+  a new session or switches the shown one, through Herdr's own commands (`herdr-app`, `hc`).
+- **Asks back when it matters.** Sessions run with `--dangerously-skip-permissions`, so
+  Hodor is the safety gate: read-only actions run at once, ordinary instructions go out
+  after a short cancel window, risky ones need an explicit spoken confirmation.
+- **Speaks first.** "Zoria is waiting for you", "Teachcraft finished, the gate is green."
+- **One switch in Herdr.** A toggle in the window (and a key) turns the mode on and off
+  and shows whether Hodor is listening.
+
+## Two front ends, one core
+
+Both are built and compared on the same Russian test scenarios:
+
+| | A: ElevenLabs Agents | B: own Pipecat pipeline |
+|---|---|---|
+| Speech in | ElevenLabs Scribe v2 Realtime (inside Agents) | ElevenLabs Scribe v2 Realtime |
+| Turn taking | ElevenLabs' own model | Silero VAD + Pipecat Smart Turn v3, local |
+| Brain | Claude | Claude (Haiku 5.5 by default, Sonnet 5.5 for hard turns) |
+| Speech out | ElevenLabs | ElevenLabs Flash, streaming |
+| Pays | per connected minute | per hour of audio + per character |
+
+The core (Herdr tools, confirmation gate, proactive announcements, wake word, the Herdr
+toggle) is shared.
+
+## Secrets
+
+Keys never go into this repo. They live in Bitwarden / `~/.vault/hodor/` and reach the
+process as environment variables; `.env.example` lists the names only.
