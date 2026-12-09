@@ -4,7 +4,7 @@ A hands-free voice assistant for the agent sessions running in [Herdr](https://h
 Say "Hey Hodor", ask what the sessions are doing, tell one of them what to do next, and
 hear the answer. Hodor also speaks up on its own when an agent finishes or waits for you.
 
-Status: the core works in a text console; voice comes next. Design: [docs/DESIGN.md](docs/DESIGN.md).
+Status: the core works in a text console and by voice (front end B, no wake word yet). Design: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it (text, no voice yet)
 
@@ -13,6 +13,7 @@ uv sync
 uv run hodor sessions   # what every session is doing
 uv run hodor chat       # talk by typing; announcements appear as they happen
 uv run hodor watch      # only the announcements
+uv run hodor voice      # by voice: microphone + headphones (needs portaudio: brew install portaudio)
 uv run pytest           # the confirmation gate's rules
 ```
 

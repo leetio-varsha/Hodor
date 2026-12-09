@@ -3,6 +3,7 @@
   hodor chat       talk to Hodor by typing; announcements show up as they happen
   hodor sessions   print what every session is doing
   hodor watch      only the announcements
+  hodor voice      talk by voice (microphone + headphones)
 """
 from __future__ import annotations
 
@@ -56,6 +57,12 @@ async def sessions() -> None:
         print(s.line())
 
 
+async def voice() -> None:
+    from .voice import run  # Pipecat loads only for voice
+
+    await run()
+
+
 async def watch() -> None:
     print("Слежу за сессиями. Ctrl+C — выход.")
     await Announcer(_say()).run()
@@ -65,9 +72,9 @@ def main() -> None:
     if os.environ.get("ANTHROPIC_API_KEY"):
         sys.exit("ANTHROPIC_API_KEY is set: Hodor would bill the API instead of the Claude subscription. Unset it.")
     p = argparse.ArgumentParser(prog="hodor")
-    p.add_argument("command", choices=["chat", "sessions", "watch"], nargs="?", default="chat")
+    p.add_argument("command", choices=["chat", "sessions", "watch", "voice"], nargs="?", default="chat")
     cmd = p.parse_args().command
     try:
-        asyncio.run({"chat": chat, "sessions": sessions, "watch": watch}[cmd]())
+        asyncio.run({"chat": chat, "sessions": sessions, "watch": watch, "voice": voice}[cmd]())
     except KeyboardInterrupt:
         pass
