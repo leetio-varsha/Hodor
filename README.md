@@ -38,6 +38,36 @@ subscription). `ANTHROPIC_API_KEY` must be unset. `HODOR_MODEL` (default `haiku`
 - **One switch in Herdr.** A toggle in the window (and a key) turns the mode on and off
   and shows whether Hodor is listening.
 
+## Names and the focus
+
+A space may hold several sessions, so each has a spoken name of its own: the space alone
+when it holds one agent (`Zoria`), else the space and the tab when the tab is a word
+(`Home, test`), else the space and the start of the title (`Polaris, Сообщение от
+романа`). Announcements, read-backs and the model use these names.
+
+The focus is the one session of the conversation. Code sets it, never the model:
+
+- the owner's words name exactly one session, or
+- he speaks within 20 s of a session's announcement without naming another, or
+- he says «да» to a read-back (it names the session in full).
+
+While it holds, «скажи ей…», «прочитай», «что она ответила» go to that session. A send
+to the session in focus goes out after the 3 s window; a send to any other session, or
+with no focus, waits for «да». When the session in focus answers, Hodor tells the reply
+without being asked (read as is up to 500 characters, retold when longer) and listens
+for 40 s without the wake word. The focus is dropped after 3 minutes without a word
+about it; a session that was sent something keeps it until it answers (30 minutes at most).
+
+## Rehearsals
+
+    hodor record              the owner records the test phrases (`hodor record w-`: one set)
+    hodor replay wake status  a dry run on recordings: the real pipeline, nothing is sent
+    hodor replay --live --only t6d,t6g a.wav b.wav@40
+                              really sends and hears the answers, but sees and touches
+                              only the sessions named: a sandbox of throwaway sessions
+
+`HODOR_IGNORE=t6d,t6g` makes the live Hodor leave such sessions alone meanwhile.
+
 ## Two front ends, one core
 
 Both are built and compared on the same Russian test scenarios:

@@ -1,0 +1,175 @@
+import asyncio
+import time
+
+from hodor import core, focus, herdr
+from hodor.core import Hodor
+from hodor.focus import Focus, name_sessions, named, short_title
+from hodor.gate import Level
+from hodor.herdr import Session
+
+
+def S(addr, where, title=None, state="done", app="claude-code"):
+    return Session(addr, where, app, state, None, title, "/x", "sp", "tb", pid=None)
+
+
+def fleet():
+    ss = [
+        S("t3t", "Polaris / 1", "Мастер-сессия: план дня 12-10", "working"),
+        S("t6f", "Polaris / 2", "Сообщение от романа в личке"),
+        S("t64", "Polaris / lanes 12-10", "search-lane-d"),
+        S("t65", "Polaris / lanes 12-10", "search-lane-e"),
+        S("t8", "Zoria / 1", "Эпик монетизации Zoria #1949"),
+        S("t42", "Teachcraft / 1", "DS: хвосты ревью #283/#284 (подменю + forced colors)", "working"),
+        S("t6d", "Home / test", "Список файлов в папке"),
+        S("t44", "Home / 1", "Hodor: голосовой помощник"),
+        S("t27", "Harbor / 1", None, None, app="zsh"),
+    ]
+    name_sessions(ss)
+    return ss
+
+
+def by(ss):
+    return {s.address: s for s in ss}
+
+
+def test_short_title():
+    assert short_title("Сообщение от романа в личке") == "Сообщение от романа"
+    assert short_title("DS: хвосты ревью #283/#284 (подменю + forced colors)") == "DS хвосты ревью"
+    assert short_title("Мастер-сессия: план дня 12-10") == "Мастер-сессия план дня"
+    assert short_title("Продолжить handoff для следующей") == "Продолжить handoff"
+
+
+def test_each_session_of_a_crowded_space_has_its_own_name():
+    n = {a: s.name for a, s in by(fleet()).items()}
+    assert n["t8"] == "Zoria" and n["t42"] == "Teachcraft"       # alone in its space
+    assert n["t6f"] == "Polaris, Сообщение от романа"            # the tab is a bare number
+    assert n["t3t"] == "Polaris, Мастер-сессия план дня"
+    assert n["t64"] == "Polaris, search-lane-d" and n["t65"] == "Polaris, search-lane-e"
+    assert n["t6d"] == "Home, test"                               # the tab is a word of its own
+    assert len(set(n.values())) == len(n)
+
+
+def test_named_by_the_owners_words():
+    ss = fleet()
+    assert named("Что там в Зории?", ss).address == "t8"
+    assert named("Скажи тестовой сессии: напиши слово привет", ss).address == "t6d"
+    assert named("Попросим сессию в сообщении Романа подготовить черновик", ss).address == "t6f"
+    assert named("Что там в Поларисе у Романа?", ss).address == "t6f"
+    assert named("Что там в Поларисе?", ss) is None             # five sessions there
+    assert named("Скажи Зории: посмотри, как сделано в Teachcraft", ss) is None  # two spaces named
+    assert named("Прочитай ответ", ss) is None
+    assert named("Скажи ей продолжай", ss) is None
+    assert named("Что в ривере?", ss) is None                    # a plain shell is no one to talk to
+
+
+def test_focus_goes_stale():
+    f = Focus("t8", "Zoria")
+    assert f.fresh()
+    f.at = time.monotonic() - focus.FOCUS_SECONDS - 1
+    assert not f.fresh()
+    f.waiting = True  # it was sent something: kept until it answers
+    assert f.fresh()
+
+
+def hodor_with(ss, monkeypatch):
+    said, sent = [], []
+
+    async def say(t):
+        said.append(t)
+
+    async def sessions():
+        return ss
+
+    async def send(address, text, force=False):
+        sent.append((address, text))
+        return "{}"
+
+    monkeypatch.setattr(herdr, "sessions", sessions)
+    monkeypatch.setattr(herdr, "send", send)
+    monkeypatch.setattr(core, "WINDOW_SECONDS", 0.01)
+    h = Hodor(say)
+    tools = {t.name: t.handler for t in h._tools()}
+    return h, tools, said, sent
+
+
+def test_a_send_outside_the_focus_asks_and_names_the_session(monkeypatch):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch)
+
+    async def main():
+        await tools["send_to_session"]({"address": "t6f", "text": "подготовь черновик"})
+        assert h.pending.level == Level.ASK and h.pending.where == "Polaris, Сообщение от романа"
+        await h._announce_pending()
+        assert "Polaris, Сообщение от романа" in said[-1] and "«да»" in said[-1]
+        await h.hear("да", voice="short")
+        assert sent == [("t6f", "подготовь черновик")]
+        # what he confirmed by name is now what he talks with, until it answers
+        assert h.focus.address == "t6f" and h.focus.waiting
+
+        h._voice_sure = True  # (the next phrase is a whole one, in his voice)
+        h._refocus("Скажи ей: зачитай черновик", ss)
+        await tools["send_to_session"]({"address": "t6f", "text": "зачитай черновик"})
+        assert h.pending.level == Level.WINDOW
+        # mid-dialogue the read-back is short, and still names the session
+        assert h.pending.readback() == "В Polaris, Сообщение от романа: «зачитай черновик»."
+        await tools["send_to_session"]({"address": "t3t", "text": "продолжай"})
+        assert h.pending.level == Level.ASK  # a neighbour in the same space is not the focus
+
+    asyncio.run(main())
+
+
+def test_owner_words_move_the_focus_and_the_model_cannot(monkeypatch):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch)
+    h._refocus("Что там в Зории?", ss)
+    assert h.focus.address == "t8"
+    h._refocus("Прочитай", ss)                     # no name: stays
+    assert h.focus.address == "t8"
+    h.note_announced(by(ss)["t6f"])
+    h._refocus("Прочитай, что она ответила", ss)   # right after an announcement: that session
+    assert h.focus.address == "t6f"
+    h.note_announced(by(ss)["t64"])
+    h._refocus("Скажи Зории продолжай", ss)        # a name beats the announcement
+    assert h.focus.address == "t8"
+    h._refocus("ещё вопрос", [s for s in ss if s.address != "t8"])  # the session closed
+    assert h.focus is None
+
+
+def test_report_reads_a_short_reply_and_retells_a_long_one(monkeypatch, tmp_path):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch)
+    s = by(ss)["t6f"]
+    s.pid = 1
+    reply = {"text": "Готово. Черновик ниже.\n\n```\nРоман, привіт!\n```"}
+    monkeypatch.setattr(core.transcript, "transcript_for", lambda pid: tmp_path)
+    monkeypatch.setattr(core.transcript, "last_reply", lambda path: reply["text"])
+    asked = []
+
+    async def think(text, queued=None, event=False):
+        asked.append((text, event))
+
+    monkeypatch.setattr(h, "_think", think)
+    h.focus = Focus("t6f", s.name, waiting=True)
+    asyncio.run(h.report(s))
+    assert said == ["Polaris, Сообщение от романа:", "Готово.", "Черновик ниже.", "Роман, привіт!"]
+    assert not h.focus.waiting and not asked
+
+    reply["text"] = "Длинный ответ. " * 60
+    asyncio.run(h.report(s))
+    assert len(asked) == 1 and asked[0][1] is True and "Длинный ответ" in asked[0][0]
+
+
+def test_sandbox_hides_and_refuses_everything_else(monkeypatch):
+    monkeypatch.setattr(herdr, "ONLY", {"t6d"})
+
+    async def main():
+        for call in (herdr.get("t8"), herdr.read("t8"), herdr.send("t8", "x"), herdr.show("t8")):
+            try:
+                await call
+            except herdr.HerdrError as e:
+                assert "sandbox" in str(e)
+            else:
+                raise AssertionError("reached a session outside the sandbox")
+
+    asyncio.run(main())
+    assert herdr._allowed("t6d") and not herdr._allowed("t8")

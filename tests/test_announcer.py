@@ -19,11 +19,15 @@ def test_phrases_name_the_session_only():
 def run(steps, settle=0.01):
     said = []
 
-    async def say(t):
+    async def say(t, _session=None):
         said.append(t)
+
+    async def neighbours():
+        return []  # (no hc in a test: the session is named by its space)
 
     async def main():
         announcer.SETTLE = settle
+        announcer.herdr.sessions = neighbours
         a = Announcer(say)
         for item in steps:
             if isinstance(item, float):
@@ -51,3 +55,26 @@ def test_agent_exit_to_shell_is_ignored():
 def test_same_message_not_repeated():
     said = run([S("working"), S("done"), 0.05, S("working"), S("done")])
     assert len(said) == 1
+
+
+def test_the_session_in_focus_is_reported_every_time():
+    said = []
+
+    async def say(t, _session=None):
+        said.append(t)
+
+    async def neighbours():
+        return []
+
+    async def main():
+        announcer.SETTLE = 0.01
+        announcer.herdr.sessions = neighbours
+        a = Announcer(say)
+        for always in (False, True):
+            a.always = lambda s: always
+            for s in (S("working"), S("done"), S("working"), S("done")):
+                a.seen(s)
+                await asyncio.sleep(0.05)
+
+    asyncio.run(main())
+    assert said == ["Zoria: готово."] * 3  # once while not in focus, both times in focus

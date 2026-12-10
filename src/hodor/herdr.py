@@ -12,6 +12,12 @@ from dataclasses import dataclass
 
 # Hodor's own terminal, if it runs inside Herdr: never listed, announced or written to.
 SELF = os.environ.get("HC_TERMINAL_ID")
+# A sandbox for rehearsals that really send: when set, these are the only sessions Hodor
+# sees or can touch (`hodor replay --live --only t6d,t6e`).
+ONLY: set[str] = set(filter(None, os.environ.get("HODOR_ONLY", "").split(",")))
+# Sessions the live Hodor leaves alone: not listed, not announced, not written to (the
+# rehearsal sandbox, while a rehearsal uses it).
+IGNORE: set[str] = set(filter(None, os.environ.get("HODOR_IGNORE", "").split(",")))
 
 
 @dataclass
@@ -26,6 +32,7 @@ class Session:
     space_id: str | None
     tab_id: str | None
     pid: int | None = None  # the foreground process (the agent), when hc reports it
+    name: str = ""          # what it is called aloud; set by sessions() (focus.name_sessions)
 
     @property
     def space(self) -> str:
@@ -36,7 +43,7 @@ class Session:
         return self.state is not None or self.app not in ("zsh", "bash", "fish", "sh")
 
     def line(self) -> str:
-        bits = [f"{self.address}", self.where, self.app, self.state or "-"]
+        bits = [f"{self.address}", f"имя: {self.name or self.space}", self.where, self.app, self.state or "-"]
         if self.title:
             bits.append(f"«{self.title}»")
         if self.msg:
@@ -86,25 +93,40 @@ def _session(d: dict) -> Session:
 async def sessions() -> list[Session]:
     """Every live terminal but Hodor's own, with each agent's status line."""
     listed = json.loads(await _run("hc", "ls", "--json"))["terminals"]
-    addrs = [t["address"] for t in listed if t.get("state") == "live" and t["address"] != SELF]
+    addrs = [t["address"] for t in listed if t.get("state") == "live" and t["address"] != SELF and _allowed(t["address"])]
     details = await asyncio.gather(*(_run("hc", "get", a, "--json") for a in addrs), return_exceptions=True)
     out = []
     for a, d in zip(addrs, details):
         if isinstance(d, Exception):
             continue
         out.append(_session(json.loads(d)))
+    from .focus import name_sessions
+
+    name_sessions(out)
     return out
 
 
+def _allowed(address: str) -> bool:
+    return address not in IGNORE and (not ONLY or address in ONLY)
+
+
+def _check(address: str) -> None:
+    if address == SELF:
+        raise HerdrError("that is Hodor's own terminal")
+    if not _allowed(address):
+        raise HerdrError(f"{address} is outside the rehearsal sandbox")
+
+
 async def get(address: str) -> Session:
-    """One terminal, freshly read."""
+    """One terminal, freshly read (its spoken name needs its neighbours: see sessions())."""
+    if not _allowed(address):
+        raise HerdrError(f"{address} is outside the rehearsal sandbox")
     return _session(json.loads(await _run("hc", "get", address, "--json")))
 
 
 async def read(address: str, lines: int = 60) -> str:
     """The terminal's screen plus recent history, as text."""
-    if address == SELF:
-        raise HerdrError("that is Hodor's own terminal")
+    _check(address)
     return await _run("hc", "read", address, "--lines", str(max(5, min(lines, 400))))
 
 
@@ -119,8 +141,7 @@ def _dry(what: str) -> bool:
 
 async def send(address: str, text: str, *, force: bool = False) -> str:
     """Paste `text` into the terminal and press Enter. Only the gate calls this."""
-    if address == SELF:
-        raise HerdrError("that is Hodor's own terminal")
+    _check(address)
     if _dry(f"would send to {address}: {text!r}"):
         return "{}"
     argv = ["hc", "send", "--json"] + (["--force"] if force else []) + [address, text]
@@ -129,6 +150,7 @@ async def send(address: str, text: str, *, force: bool = False) -> str:
 
 async def show(address: str) -> None:
     """Bring the terminal's space, tab and pane to the front in Herdr."""
+    _check(address)
     if _dry(f"would show {address}"):
         return
     await _run("herdr-app", "do", "pane.focus", "--terminal", address)
