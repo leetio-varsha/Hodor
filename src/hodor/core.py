@@ -133,6 +133,7 @@ class Hodor:
         self.pending: Pending | None = None
         self._action: Callable[[], Awaitable[str]] | None = None
         self._window: asyncio.Task | None = None
+        self._read_back: Pending | None = None  # the action already read back to the owner
         self._client: ClaudeSDKClient | None = None
         self._api = None  # ApiBrain when HODOR_BACKEND=api
         self._busy = False  # a subscription turn is streaming (to drain on interrupt)
@@ -219,6 +220,7 @@ class Hodor:
             brief = level == Level.WINDOW and in_focus and self._ongoing
             self._queue(Pending(s.address, s.name or s.space, text, level, reason, force=force, brief=brief),
                         lambda: herdr.send(s.address, text, force=force))
+            await self._announce_pending()
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
         @tool("show_session", "Bring a session to the front in Herdr.", {"address": str})
@@ -243,6 +245,7 @@ class Hodor:
             where = args.get("space") or "новую вкладку"
             self._queue(Pending("new", f"{where} (новый агент)", task, level, reason),
                         lambda: herdr.open_session(space_id=space_id, name=None, folder=folder, argv=AGENT_ARGV, task=task))
+            await self._announce_pending()
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
         return [list_sessions, last_reply, read_session, send_to_session, show_session, open_session]
@@ -287,8 +290,12 @@ class Hodor:
             await self._execute()
 
     async def _announce_pending(self) -> None:
-        if not self.pending:
+        """Read the queued action back, once. Called as soon as it is queued: waiting for
+        the model to finish its turn first (it only has «say nothing» left to produce)
+        delayed every read-back by a model round trip."""
+        if not self.pending or self.pending is self._read_back:
             return
+        self._read_back = self.pending
         await self.say(self.pending.readback())
         if self.pending.level == Level.WINDOW:
             self._window = asyncio.create_task(self._after_window())
@@ -362,6 +369,12 @@ class Hodor:
             setting_sources=[],
             system_prompt=SYSTEM,
             mcp_servers={"hodor": server},
+            # Only Hodor's own six tools. Without this the CLI also loads every connector of
+            # the owner's claude.ai account (Gmail, Slack, Linear, Notion…: 405 tools) into
+            # a voice-driven model, and each call carried ~325k tokens of their definitions
+            # instead of ~5k (measured 2026-12-10).
+            strict_mcp_config=True,
+            extra_args={"disable-slash-commands": None},  # no skills or commands either
             allowed_tools=[f"mcp__hodor__{n}" for n in names],
             max_turns=8,
             include_partial_messages=True,
