@@ -52,7 +52,7 @@ from .announcer import Announcer
 from .callstate import POLL_SECONDS, CallState
 from .core import Hodor
 from .fade import QUICK, Fader
-from .focus import spoken_names  # noqa: F401 — also imported from here by the tests
+from .focus import for_hodor, spoken_names  # noqa: F401 — spoken_names: imported from here by the tests
 from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 
 # Brian: deep, calm, multilingual. Any premade voice id works (HODOR_VOICE).
@@ -155,6 +155,10 @@ RESUME_QUIET = 2.0
 # News that arrives mid-conversation waits for a pause this long after Hodor's speech ends
 # and the owner is quiet, then comes as one «кстати…».
 NEWS_PAUSE = 1.5
+# A phrase this soon after the wake word is for Hodor whatever it says.
+FRESH_WAKE = 20.0
+# After a question of his, any phrase this soon is the answer.
+ANSWER_SECONDS = 25.0
 # The conversation counts as ongoing this long after the owner last spoke.
 CONVERSATION_SECONDS = 20.0
 
@@ -312,6 +316,7 @@ async def run(
     fader = Fader()
     fader.attach(speaker)
     try:
+        seen = []
         seen = await herdr.sessions()
         # Spaces first (they are said most), then what tells the sessions of one space apart.
         session_names = spoken_names(sorted({s.space for s in seen if s.space})
@@ -444,6 +449,7 @@ async def run(
             hold(text, "call")  # nothing is said into a call; it is told afterwards
             return
         print(f"Ходор: {text}", flush=True)
+        talk["asked"] = text.rstrip().endswith("?")
         now = time.monotonic()
         speech_until[0] = max(now, speech_until[0]) + len(text) / LETTERS_PER_SECOND
         speech_q.append(text)
@@ -453,7 +459,19 @@ async def run(
     # A Tiho call: Hodor says nothing and hears nothing until it ends (callstate.py).
     calls = CallState()
     quiet = {"on": False, "was_awake": False, "held": False}
-    talk = {"user_speaking": False, "last_user": 0.0, "turn_from": 0.0, "voice": False, "voice_at": 0.0, "ducked": False}
+    talk = {"user_speaking": False, "last_user": 0.0, "turn_from": 0.0, "voice": False, "voice_at": 0.0, "ducked": False,
+            "asked": False}
+
+    def addressed(text: str) -> bool:
+        """Whether a phrase heard while awake is for Hodor. Right after the wake word, with
+        his name in it, or in answer to his question, it is. Later in the awake time the
+        owner may be talking to someone else: then it must read as a phrase for Hodor."""
+        now = time.monotonic()
+        if not ear or hodor.pending or re.search(r"ходор", text, re.IGNORECASE):
+            return True
+        if now - ear.wake_from < FRESH_WAKE or (talk["asked"] and now < speech_until[0] + ANSWER_SECONDS):
+            return True
+        return for_hodor(text, hodor.sessions_seen or seen, hodor.current_focus())
     held: list[str] = []
     courier: list[asyncio.Task | None] = [None]
 
@@ -692,6 +710,10 @@ async def run(
                 let_go()
                 return
             print(f"[voice {'-' if score is None else f'{score:.2f}'} -> {voice.value}]", flush=True)
+        if not command and not addressed(text):
+            print(f"[not for Hodor] {text}", flush=True)
+            let_go()
+            return
         await start_turn(text, voice)
 
     @worker.event_handler("on_pipeline_started")

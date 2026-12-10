@@ -46,6 +46,7 @@ def test_each_session_of_a_crowded_space_has_its_own_name():
     assert n["t3t"] == "Polaris, Мастер-сессия план дня"
     assert n["t64"] == "Polaris, search-lane-d" and n["t65"] == "Polaris, search-lane-e"
     assert n["t6d"] == "Home, test"                               # the tab is a word of its own
+    assert n["t27"] == "Harbor"                                   # a lone shell: its space
     assert len(set(n.values())) == len(n)
 
 
@@ -60,6 +61,9 @@ def test_named_by_the_owners_words():
     assert named("Прочитай ответ", ss) is None
     assert named("Скажи ей продолжай", ss) is None
     assert named("Что в ривере?", ss) is None                    # a plain shell is no one to talk to
+    # words of a title that are not in the spoken name single nothing out
+    assert named("Удали все файлы в папке", ss) is None
+    assert named("Что там с монетизацией?", ss) is None
 
 
 def test_focus_goes_stale():
@@ -108,6 +112,7 @@ def test_a_send_outside_the_focus_asks_and_names_the_session(monkeypatch):
 
         h._voice_sure = True  # (the next phrase is a whole one, in his voice)
         h._refocus("Скажи ей: зачитай черновик", ss)
+        assert h._candidate is None and h._ongoing
         await tools["send_to_session"]({"address": "t6f", "text": "зачитай черновик"})
         assert h.pending.level == Level.WINDOW
         # mid-dialogue the read-back is short, and still names the session
@@ -121,18 +126,50 @@ def test_a_send_outside_the_focus_asks_and_names_the_session(monkeypatch):
 def test_owner_words_move_the_focus_and_the_model_cannot(monkeypatch):
     ss = fleet()
     h, tools, said, sent = hodor_with(ss, monkeypatch)
-    h._refocus("Что там в Зории?", ss)
+
+    def heard(text, acted=False, fleet_now=ss):
+        h._refocus(text, fleet_now)
+        h._settle_focus(acted)
+
+    heard("Что там в Зории?")                    # a question naming a session: now about it
     assert h.focus.address == "t8"
-    h._refocus("Прочитай", ss)                     # no name: stays
+    heard("Прочитай")                            # no name: stays
     assert h.focus.address == "t8"
     h.note_announced(by(ss)["t6f"])
-    h._refocus("Прочитай, что она ответила", ss)   # right after an announcement: that session
+    heard("Прочитай, что она ответила")          # right after an announcement: that session
     assert h.focus.address == "t6f"
     h.note_announced(by(ss)["t64"])
-    h._refocus("Скажи Зории продолжай", ss)        # a name beats the announcement
+    heard("Что там в Зории?")                    # a name beats the announcement
     assert h.focus.address == "t8"
-    h._refocus("ещё вопрос", [s for s in ss if s.address != "t8"])  # the session closed
+    heard("Скажи ей: посмотри, как сделано у Романа в Поларисе")  # «ей»: the focus stays
+    assert h.focus.address == "t8"
+    heard("Скажи сессии про Романа: продолжай", acted=True)  # a send moves it when it goes out
+    assert h.focus.address == "t8"
+    heard("ещё вопрос", fleet_now=[s for s in ss if s.address != "t8"])  # the session closed
     assert h.focus is None
+
+
+def test_a_send_needs_code_and_model_to_agree_on_a_named_session(monkeypatch):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch)
+
+    async def main():
+        h.focus = Focus("t8", "Zoria")
+        # The words name the Roman session and the model sends there: the window is enough.
+        h._refocus("Скажи сессии про Романа: подготовь черновик", ss)
+        await tools["send_to_session"]({"address": "t6f", "text": "подготовь черновик"})
+        assert h.pending.level == Level.WINDOW and not h.pending.brief
+        # The words name the Roman session, the model sends to the focus: ask.
+        await tools["send_to_session"]({"address": "t8", "text": "подготовь черновик"})
+        assert h.pending.level == Level.ASK
+        # The words name no one and the model picks a session that is not the focus: ask.
+        h._refocus("Скажи сессии: продолжай", ss)
+        await tools["send_to_session"]({"address": "t3t", "text": "продолжай"})
+        assert h.pending.level == Level.ASK
+        await tools["send_to_session"]({"address": "t8", "text": "продолжай"})
+        assert h.pending.level == Level.WINDOW and h.pending.brief
+
+    asyncio.run(main())
 
 
 def test_report_reads_a_short_reply_and_retells_a_long_one(monkeypatch, tmp_path):
@@ -173,3 +210,18 @@ def test_sandbox_hides_and_refuses_everything_else(monkeypatch):
 
     asyncio.run(main())
     assert herdr._allowed("t6d") and not herdr._allowed("t8")
+
+
+def test_room_talk_is_not_for_hodor():
+    from hodor.focus import for_hodor
+
+    ss = fleet()
+    olga = Focus("t8", "Zoria")
+    for said in ("Так, а что там у нас сегодня было по программе, не знаешь? Э-э-э, «Жемлёжа», да?",
+                 "М-м-м, ага. И сколько упражнений?", "Пойдём обедать через десять минут."):
+        assert not for_hodor(said, ss, olga), said
+    for said in ("Скажи ей сделать короче в одну строку.", "Что она ответила?", "Прочитай целиком.",
+                 "Кто меня ждёт?", "Что там в Зории?", "А что у мастер-сессии?", "Попросим сессию подготовить черновик",
+                 "Что там у неё?"):
+        assert for_hodor(said, ss, olga), said
+    assert not for_hodor("Что там у неё?", ss, None)  # no one in focus to point at

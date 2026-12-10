@@ -81,3 +81,7 @@ def test_untagged_code_is_still_skipped():
     assert not is_prose("", "$ git status\n$ git push\n")
     assert not is_prose("python", "просто текст\n")
     assert is_prose("", "Привет! Это черновик письма.\nВторая строка, с запятой.\n")
+    # (the owner's rehearsal: a one-line draft with a semicolon was skipped as code)
+    assert is_prose("", "Роман, привет! По отчёту [отчёт] оценка у меня [оценка]; готов обсудить детали.\n")
+    assert not is_prose("", "int x = 1;\nreturn x;\n")
+    assert not is_prose("", "<div class=\"a\">текст</div>\n")
