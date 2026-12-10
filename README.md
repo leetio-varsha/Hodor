@@ -68,6 +68,17 @@ about it; a session that was sent something keeps it until it answers (30 minute
 
 `HODOR_IGNORE=t6d,t6g` makes the live Hodor leave such sessions alone meanwhile.
 
+## On and off
+
+    bin/hodor-switch on | off | toggle | status
+
+starts or stops `hodor voice` as a background Herdr terminal named `hodor-voice` (`hc
+read hodor-voice` shows what it heard and said) and prints `on`, `off` or `failed: <why>`
+(no headphones, for one). Settings for the run are KEY=VALUE lines in
+`~/.config/hodor/env`: `HODOR_IN`, `HODOR_OUT` (a part of the device name), `HODOR_DEBUG=1`
+for the full log. Symlink the script into `PATH` and bind it in Herdr: the owner's glass
+layout has a «Hodor on/off» label in its status bar and ⌘⇧H (`herdr-glass-status.hodor`).
+
 ## The speech allowance
 
 Recognition and speech draw on one monthly ElevenLabs allowance (Starter: 40,000). `hodor

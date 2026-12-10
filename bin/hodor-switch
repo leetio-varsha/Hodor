@@ -1,0 +1,61 @@
+#!/bin/bash
+# Turn the voice mode on or off without a terminal of your own:
+#
+#   hodor-switch on | off | toggle | status
+#
+# Hodor runs as a background Herdr terminal named `hodor-voice` (look at it with
+# `hc read hodor-voice`). Settings for the run (microphone, speaker…) are KEY=VALUE
+# lines in ~/.config/hodor/env. Prints one line: on, off, or failed: <why>.
+set -u
+NAME=hodor-voice
+SELF="$0"
+while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
+REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
+CONF="${HODOR_ENV_FILE:-${HODOR_HOME:-$HOME/.config/hodor}/env}"
+
+live() { hc get "$NAME" --json 2>/dev/null | grep -q '"state": *"live"'; }
+
+screen() { hc read "$NAME" --lines 25 2>/dev/null; }
+
+on() {
+  if live; then echo on; return 0; fi
+  hc rm "$NAME" >/dev/null 2>&1  # the record of an earlier run that ended
+  # An interactive zsh, as the owner starts it by hand: PATH for uv and the Bitwarden session.
+  hc run --bg --no-parent --no-notify --name "$NAME" --cwd "$REPO" -- \
+    zsh -ic "set -a; [ -f '$CONF' ] && . '$CONF'; set +a; exec uv run hodor voice" >/dev/null 2>&1 \
+    || { echo "failed: could not start a Herdr terminal"; return 1; }
+  for _ in $(seq 1 60); do
+    out="$(screen)"
+    case "$out" in
+      *"Ходор спит"*|*"Ходор слушает"*) echo on; return 0 ;;
+      *"no input device"*|*"no output device"*)
+        want="$(printf '%s\n' "$out" | grep -m1 -E "no (input|output) device" | sed -E "s/.*like '([^']+)'.*/\1/")"
+        hc kill "$NAME" >/dev/null 2>&1; hc rm "$NAME" >/dev/null 2>&1
+        echo "failed: наушники не подключены (ищу «${want}»)"; return 1 ;;
+    esac
+    if ! live; then
+      why="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)"
+      echo "failed: ${why:-it exited at once}"; return 1
+    fi
+    sleep 0.5
+  done
+  echo "failed: did not come up in 30 s (hc read $NAME)"; return 1
+}
+
+off() {
+  if live; then
+    hc keys "$NAME" ctrl+c >/dev/null 2>&1  # lets it close the model and the audio
+    for _ in $(seq 1 12); do live || break; sleep 0.5; done
+    live && hc kill "$NAME" >/dev/null 2>&1
+  fi
+  hc rm "$NAME" >/dev/null 2>&1
+  echo off
+}
+
+case "${1:-status}" in
+  on) on ;;
+  off) off ;;
+  toggle) if live; then off; else on; fi ;;
+  status) if live; then echo on; else echo off; fi ;;
+  *) echo "usage: hodor-switch on|off|toggle|status" >&2; exit 2 ;;
+esac

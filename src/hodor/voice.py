@@ -288,6 +288,15 @@ async def run(
     microphone (see rehearsal.py), the run ends `tail` seconds after the last one, and
     the announcer stays off so the log holds only the rehearsal. A `live` rehearsal runs
     the announcer too: it sends for real, inside the sandbox (herdr.ONLY)."""
+    if not os.environ.get("HODOR_DEBUG"):
+        # Pipecat logs every frame link and turn event at DEBUG; a normal run keeps the
+        # conversation (what was heard, what Hodor said and did) and real problems.
+        import sys
+
+        from loguru import logger
+
+        logger.remove()
+        logger.add(sys.stderr, level="WARNING")
     key = secrets.get("ELEVENLABS_API_KEY")
     ear = None if open_mic else Ear()
     rehearsal = script is not None
