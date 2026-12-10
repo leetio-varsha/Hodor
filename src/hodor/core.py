@@ -26,7 +26,7 @@ from claude_agent_sdk import (
 
 from . import herdr, transcript
 from .focus import REACT_SECONDS, Focus, named, same_one
-from .gate import WINDOW_SECONDS, Level, Pending, answer, assess
+from .gate import WINDOW_SECONDS, Level, Pending, answer, assess, without_fillers
 
 MODEL = os.environ.get("HODOR_MODEL", "haiku")
 EFFORT = os.environ.get("HODOR_EFFORT", "low")
@@ -53,7 +53,7 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 - list_sessions: тот же список; вызывай, только если блока нет или он пустой.
 - last_reply: последний ответ агента целиком, из его журнала, а не с экрана. Когда просят прочитать ответ дословно или целиком — aloud=true: Ходор сам зачитает текст как есть, а ты после этого ничего не говоришь. Чтобы пересказать ответ — aloud=false. Работает для сессий Claude Code; если журнала нет, бери read_session.
 - read_session: экран и недавний вывод одной сессии. Чтобы пересказать, что агент сделал или о чём спрашивает. Пересказывай суть, не зачитывай.
-- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
+- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят, как и «э-э-э», «а-а-а» и другие звуки раздумья («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
 - show_session: показать сессию на экране.
 - open_session: новая вкладка; с task — запускает агента с этой задачей.
 
@@ -207,7 +207,7 @@ class Hodor:
             s = ss.get(args["address"])
             if s is None:
                 return {**_text(f"no live session {args['address']}"), "is_error": True}
-            text = args["text"].strip()
+            text = without_fillers(args["text"])
             focus, named_now = self.current_focus(), self._candidate
             # In the focus and the phrase names no other session; or code and the model
             # both read this session's name in the phrase. Else the owner confirms the name.
@@ -240,7 +240,7 @@ class Hodor:
             space = (args.get("space") or "").strip().lower()
             space_id = next((s.space_id for s in ss if s.space.lower() == space), None) if space else None
             folder = (args.get("folder") or "").strip() or None
-            task = (args.get("task") or "").strip()
+            task = without_fillers(args.get("task") or "")
             if not task:
                 await herdr.open_session(space_id=space_id, name=None, folder=folder, argv=None, task=None)
                 return _text("opened a shell tab")

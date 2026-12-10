@@ -72,6 +72,19 @@ _NO = {"нет", "стоп", "стой", "отмена", "отмени", "не",
        "no", "stop", "cancel", "wait"}
 
 
+# The sounds of thinking aloud, as recognition writes them: «э-э-э», «а-а», «м-м-м», «эм».
+_FILLER = re.compile(r"\s*,?\s*(?<![\w-])(?:[эа]+(?:-[эа]+)+|м+(?:-м+)+|э+м+|э{2,}|м{3,})(?![\w-])\s*,?\s*", re.IGNORECASE)
+
+
+def without_fillers(text: str) -> str:
+    """What the owner said, without the «э-э-э» between the words: a session gets the
+    request, not the hesitation («подготовить, э-э-э, черновик» -> «подготовить черновик»)."""
+    if not _FILLER.search(text):
+        return text.strip()
+    out = re.sub(r"\s+([.!?,…:;])", r"\1", _FILLER.sub(" ", text))
+    return re.sub(r"\s{2,}", " ", out).strip().lstrip(",.;: ")
+
+
 def risky_words(text: str) -> list[str]:
     """The risky stems found in `text`, ignoring the known safe look-alikes."""
     found = []
