@@ -63,3 +63,29 @@ def test_short_without_question_is_ignored():
     h = Hodor(say)
     run(h.hear("да", voice="short"))  # would need Claude if it went further
     assert said == []
+
+
+def test_window_opens_after_the_read_back_was_heard(monkeypatch):
+    import hodor.core as core
+
+    monkeypatch.setattr(core, "WINDOW_SECONDS", 0.05)
+    h, said, sent = setup(Level.WINDOW)
+    heard = asyncio.Event()
+
+    async def scenario():
+        h.spoken = heard.wait
+        await h._announce_pending()
+        await asyncio.sleep(0.2)  # far longer than the window: the read-back is still playing
+        assert sent == []
+        heard.set()
+        await asyncio.sleep(0.2)
+        assert sent == [1]
+
+    run(scenario())
+
+
+def test_yes_during_the_window_sends_now():
+    for voice in ("yuri", "short"):
+        h, said, sent = setup(Level.WINDOW)
+        run(h.hear("да", voice=voice))
+        assert sent == [1] and h.pending is None

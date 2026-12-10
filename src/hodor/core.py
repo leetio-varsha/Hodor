@@ -47,7 +47,7 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 - list_sessions: тот же список; вызывай, только если блока нет или он пустой.
 - last_reply: последний ответ агента целиком, из его журнала, а не с экрана. Когда просят прочитать ответ дословно или целиком — aloud=true: Ходор сам зачитает текст как есть, а ты после этого ничего не говоришь. Чтобы пересказать ответ — aloud=false. Работает для сессий Claude Code; если журнала нет, бери read_session.
 - read_session: экран и недавний вывод одной сессии. Чтобы пересказать, что агент сделал или о чём спрашивает. Пересказывай суть, не зачитывай.
-- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): агент сам поймёт, что делать. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
+- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
 - show_session: показать сессию на экране.
 - open_session: новая вкладка; с task — запускает агента с этой задачей.
 
@@ -125,6 +125,8 @@ class Hodor:
         self._api = None  # ApiBrain when HODOR_BACKEND=api
         self._busy = False  # a subscription turn is streaming (to drain on interrupt)
         self._speaker: Speaker | None = None  # of the turn in flight
+        # Set by a voice front end: resolves when everything said so far has been played.
+        self.spoken: Callable[[], Awaitable[None]] | None = None
         # False when the voiceprint only says "probably Yuri": every send then needs a "да".
         self._voice_sure = True
 
@@ -181,7 +183,10 @@ class Hodor:
                                    unsure=bool(args.get("unsure")) or not self._voice_sure,
                                    hint=int(args.get("care") or 0))
             force = s.state == "blocked"
-            self._queue(Pending(s.address, s.space, text, level, reason, force=force),
+            # Named by its space; with its tab too when the space holds several sessions.
+            crowded = sum(1 for o in ss.values() if o.space == s.space) > 1
+            where = s.where.replace(" / ", ", ") if crowded else s.space
+            self._queue(Pending(s.address, where, text, level, reason, force=force),
                         lambda: herdr.send(s.address, text, force=force))
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
@@ -235,6 +240,10 @@ class Hodor:
             await self.say(f"Не получилось: {e}")
 
     async def _after_window(self) -> None:
+        # The window to say «стоп» opens when the read-back has been heard, not when it was
+        # queued: spoken, the read-back alone is longer than the window.
+        if self.spoken:
+            await self.spoken()
         await asyncio.sleep(WINDOW_SECONDS)
         if self.pending and self.pending.level == Level.WINDOW:
             await self._execute()
@@ -296,7 +305,9 @@ class Hodor:
                 self._cancel_window()
                 self.pending = self._action = None
                 await self.say("Отменил.")
-            elif verdict == "yes" and p.level == Level.ASK:
+            elif verdict == "yes" and p.level <= Level.ASK:
+                # (at the window level it is on its way anyway: «да» only skips the wait)
+                self._cancel_window()
                 await self._execute()
             elif verdict == "yes" or answer(text, Level.ASK) == "yes":
                 await self.say("Не узнаю голос по одному слову. Скажи целиком: «подтверждаю, отправляй».")
@@ -312,6 +323,10 @@ class Hodor:
                 await self.say("Не уверен, что это твой голос. Скажи «подтверждаю» ещё раз, чётко.")
                 return
             if verdict == "yes" and p.level >= Level.ASK:
+                await self._execute()
+                return
+            if verdict == "yes":  # «да» during the window: send now, do not ask the model
+                self._cancel_window()
                 await self._execute()
                 return
             if p.level == Level.CODE_WORD and answer(text, Level.ASK) == "yes":

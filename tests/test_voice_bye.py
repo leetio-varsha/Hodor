@@ -16,7 +16,7 @@ def test_not_sleep(text):
 from hodor.voice import _STOP  # noqa: E402
 
 
-@pytest.mark.parametrize("text", ["Стоп.", "стоп", "Ходор, стоп!", "Э-э, хватит", "Тихо", "ну стой"])
+@pytest.mark.parametrize("text", ["Стоп.", "стоп", "Ходор, стоп!", "Э-э, хватит", "Тихо", "ну стой", "Stop."])
 def test_stop_phrases(text):
     assert _STOP.match(text.strip())
 
