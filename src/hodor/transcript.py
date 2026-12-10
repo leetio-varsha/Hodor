@@ -74,7 +74,8 @@ def last_reply(path: Path) -> str | None:
 
 _FENCE = re.compile(r"```([^\n`]*)\n(.*?)```", re.S)
 _CODE_LINE = re.compile(
-    r"[{};<>|$\\]|=>|==|:=|^\s*(?:def|class|import|from|const|let|var|function|return|if|for|while|git|npm|uv|cd)\b"
+    # (a semicolon or an angle bracket alone is punctuation: «…у меня [балл]; готов обсудить»)
+    r"[{}|$\\]|;\s*$|</?\w+[^>]*>|=>|==|:=|->|^\s*(?:def|class|import|from|const|let|var|function|return|if|for|while|git|npm|uv|cd)\b"
     r"|^\s*[$#>]\s|\w\(.*\)|^\s*[\w.-]+\s*=\s*\S"
 )
 

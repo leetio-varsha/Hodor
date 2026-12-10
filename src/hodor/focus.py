@@ -82,9 +82,10 @@ def name_sessions(ss: list) -> None:
     романа»)."""
     agents = Counter(s.space for s in ss if s.state is not None)
     tabs = Counter((s.space, _tab(s)) for s in ss)
+    alone = Counter(s.space for s in ss)
     for s in ss:
         tab = _tab(s)
-        if s.state is not None and agents[s.space] <= 1 or not tab:
+        if s.state is not None and agents[s.space] <= 1 or not tab or alone[s.space] == 1:
             s.name = s.space
             continue
         own_tab = tabs[(s.space, tab)] == 1 and len(_WORD.findall(tab)) > 0 and not tab.isdigit()
@@ -119,8 +120,10 @@ def _stems(text: str) -> set[str]:
 
 def named(text: str, ss: list):
     """The one agent session the owner's words name, or None when they name none or could
-    mean several. A space's name picks the space; words of the tab and the title, when no
-    neighbour shares them, pick the session inside it."""
+    mean several. A space's name picks the space; inside it, the words the session is
+    called aloud by (the rest of its spoken name), when no neighbour shares them. Words of
+    the title that are not in the name do not count: «удали все файлы в папке» said to one
+    session moved the focus to another, titled «Список файлов в папке»."""
     heard = [w.lower() for w in _WORD.findall(text)]
 
     def hits(stems: set[str]) -> int:
@@ -136,13 +139,45 @@ def named(text: str, ss: list):
     pool = spaces[said[0]] if said else agents
     if said and len(pool) == 1:
         return pool[0]
-    own = {s.address: {st for st in _stems(_tab(s)) | _stems(s.title or "") if not st.startswith(_COMMON)}
-           for s in pool}
+    own = {s.address: {st for st in _stems(s.name.split(", ", 1)[1] if ", " in s.name else "")
+                       if not st.startswith(_COMMON)} for s in pool}
     shared = Counter(st for stems in own.values() for st in stems)
     score = {s.address: hits({st for st in own[s.address] if shared[st] == 1}) for s in pool}
     best = max(score.values(), default=0)
     winners = [s for s in pool if score[s.address] == best]
     return winners[0] if best and len(winners) == 1 else None
+
+
+# «Скажи ей…», «что там у него»: the session already in focus, whatever else the phrase holds.
+_SAME = {"ей", "ему", "неё", "нее", "него", "ней", "нём", "туда", "этой", "эту"}
+
+
+def same_one(text: str) -> bool:
+    """The owner's words point at the session he is already talking with."""
+    return any(w.lower() in _SAME for w in _WORD.findall(text))
+
+
+# What a phrase to Hodor sounds like when it has neither his name nor a session's: the
+# verbs of passing words on and of reading replies, and answers to his questions.
+_TO_HODOR = re.compile(
+    r"(?<![\w-])(сесси|вкладк|скажи|скажем|передай|попроси|попросим|спроси|спросим|напиши|отправ|прочитай|прочти|"
+    r"зачитай|перечитай|повтори|ответил|отвеча|кто (?:меня )?жд[её]т|статус|покажи|открой|продолжа|отмен|"
+    r"подтвержд|дальше|ещ[её] раз|подробн|короче|целиком|перескажи|расскажи|стоп|спи\b)", re.IGNORECASE)
+
+
+def for_hodor(text: str, ss: list, focus: "Focus | None") -> bool:
+    """Whether a phrase with no «Ходор» in it still reads as said to Hodor: it names a
+    session or a space, points at the one in focus, or uses the words of his trade. The
+    owner also talks to people in the room, and for a while after a conversation the
+    microphone is open without the wake word."""
+    if _TO_HODOR.search(text) or (focus and same_one(text)):
+        return True
+    heard = [w.lower() for w in _WORD.findall(text)]
+    stems = set()
+    for s in ss:
+        if s.state is not None:
+            stems |= {st for st in _stems(s.name) if not st.startswith(_COMMON)}
+    return any(w.startswith(st) for st in stems for w in heard)
 
 
 @dataclass
