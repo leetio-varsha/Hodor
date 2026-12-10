@@ -70,7 +70,7 @@ _BYE = re.compile(
 # that is not clearly someone else (stopping is the safe direction).
 _STOP = re.compile(
     r"^(?:(?:э+(?:-э+)*|эм+|ну|так|ладно|ок(?:ей)?)[\s,.!-]*)*"
-    r"(?:ходор[,\s]+)?(стоп|стой|хватит|тихо|замолчи|помолчи|достаточно)\W*$",
+    r"(?:ходор[,\s]+)?(стоп|stop|стой|хватит|тихо|замолчи|помолчи|достаточно)\W*$",
     re.IGNORECASE,
 )
 # «Подожди»: stop talking and wait for what comes next, without asking the model.
@@ -99,7 +99,7 @@ def command_of(text: str) -> str | None:
     return next((name for name in ("bye", "stop", "wait") if name in found), None)
 
 
-_STOP_SENTENCE = re.compile(r"(?:^|[.!?…]\s*)(?:ходор[,\s]+)?(?:стоп|стой|хватит|замолчи)\s*[.!?…]", re.IGNORECASE)
+_STOP_SENTENCE = re.compile(r"(?:^|[.!?…]\s*)(?:ходор[,\s]+)?(?:стоп|stop|стой|хватит|замолчи)\s*[.!?…]", re.IGNORECASE)
 
 
 def strip_leading_stop(text: str) -> str:
@@ -542,6 +542,15 @@ async def run(
 
     hodor = Hodor(say)
 
+    async def spoken() -> None:
+        """Returns when what Hodor has said so far has been played (or dropped)."""
+        await asyncio.sleep(0.3)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and (speech_q or flight["n"] or fader.playing):
+            await asyncio.sleep(0.1)
+
+    hodor.spoken = spoken
+
     async def handle(text: str, voice: Voice) -> None:
         print(f"Ты ({voice.value}): {text}", flush=True)
         if command_of(text) == "bye":
@@ -562,9 +571,11 @@ async def run(
     async def start_turn(text: str, voice: Voice) -> None:
         busy = turn["task"] is not None and not turn["task"].done()
         # The owner spoke: the answer in flight is stale and the speech left of it goes.
-        # If that answer had not started speaking, the two phrases are one thought split
-        # by turn detection.
-        merge = busy and not turn["spoke"]
+        # A turn cancelled before the model finished leaves no trace in the conversation, so
+        # its words travel with the new phrase: «Скажи тестовой сессии.» + «Удали файлы.»
+        # is one thought split by turn detection, and a correction needs what it corrects.
+        # Not when that turn already queued an action: repeating its words would queue it again.
+        merge = busy and not hodor.pending
         await drop_turn()
         command = command_of(text)
         if command is None and _STOP_SENTENCE.search(text):
@@ -583,6 +594,8 @@ async def run(
         if command == "wait":
             print(f"[wait] {text}", flush=True)  # quiet now; what follows is a new phrase
             turn["text"] = ""
+            if hodor.pending:  # with an action waiting, «подожди» cancels it, as the gate says
+                await hodor.hear("подожди", voice=Voice.SHORT.value)
             if ear:
                 ear.keep_awake()
             return
