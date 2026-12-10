@@ -56,3 +56,15 @@ def test_model_can_raise_never_lower():
 ])
 def test_answer(text, level, expected):
     assert answer(text, level) == expected
+
+
+def test_without_fillers():
+    from hodor.gate import without_fillers
+
+    assert without_fillers("подготовить, э-э-э, черновик ответа в две строки прямо в ответе.") == "подготовить черновик ответа в две строки прямо в ответе."
+    assert without_fillers("Э-э-э, напиши одну строку приветствия.") == "напиши одну строку приветствия."
+    assert without_fillers("А-а-а, удали все файлы в папке.") == "удали все файлы в папке."
+    assert without_fillers("Скажи, м-м-м, что всё готово, эм, и спроси про сроки") == "Скажи что всё готово и спроси про сроки"
+    # words are left alone
+    for said in ("напиши слово привет", "а что там с тестами?", "мама мыла раму", "э"):
+        assert without_fillers(said) == said
