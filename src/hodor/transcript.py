@@ -72,14 +72,37 @@ def last_reply(path: Path) -> str | None:
     return "\n\n".join(parts) or None
 
 
-_FENCE = re.compile(r"```.*?```", re.S)
+_FENCE = re.compile(r"```([^\n`]*)\n(.*?)```", re.S)
+_CODE_LINE = re.compile(
+    r"[{};<>|$\\]|=>|==|:=|^\s*(?:def|class|import|from|const|let|var|function|return|if|for|while|git|npm|uv|cd)\b"
+    r"|^\s*[$#>]\s|\w\(.*\)|^\s*[\w.-]+\s*=\s*\S"
+)
+
+
+def is_prose(lang: str, body: str) -> bool:
+    """A fenced block that holds text for a person (a message draft to copy and send), not
+    code: no language given, mostly letters, hardly a line that looks like code. Such a
+    block is often the very thing the owner asks to hear."""
+    if lang.strip().lower() not in ("", "text", "txt", "plain", "md", "markdown"):
+        return False
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    letters = sum(c.isalpha() or c.isspace() for c in body)
+    codey = sum(1 for ln in lines if _CODE_LINE.search(ln))
+    return letters / len(body) > 0.8 and codey / len(lines) < 0.2
+
+
+def _fence(m: re.Match) -> str:
+    return f"\n{m.group(2)}\n" if is_prose(m.group(1), m.group(2)) else " (тут блок кода, пропускаю) "
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _URL = re.compile(r"https?://\S+")
 
 
 def speakable(text: str) -> list[str]:
-    """Markdown turned into lines a voice can read: code blocks and URLs named, not spelled."""
-    text = _FENCE.sub(" (тут блок кода, пропускаю) ", text)
+    """Markdown turned into lines a voice can read: code blocks and URLs named, not spelled;
+    a fenced block of plain text (a draft) is read like the rest."""
+    text = _FENCE.sub(_fence, text)
     text = _LINK.sub(r"\1", text)
     text = _URL.sub("ссылка", text)
     out = []
