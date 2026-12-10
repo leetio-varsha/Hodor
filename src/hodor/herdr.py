@@ -55,9 +55,9 @@ class HerdrError(RuntimeError):
     pass
 
 
-async def _run(*argv: str, timeout: float = 15) -> str:
+async def _run(*argv: str, timeout: float = 15, env: dict[str, str] | None = None) -> str:
     proc = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
@@ -130,6 +130,11 @@ async def read(address: str, lines: int = 60) -> str:
     return await _run("hc", "read", address, "--lines", str(max(5, min(lines, 400))))
 
 
+def _as_owner() -> dict[str, str]:
+    """The environment without the terminal id hc signs a message with."""
+    return {k: v for k, v in os.environ.items() if k != "HC_TERMINAL_ID"}
+
+
 def _dry(what: str) -> bool:
     """In a rehearsal (HODOR_DRY_RUN) nothing reaches a session or the Herdr window: the
     recordings talk to the real model about the real sessions, and it may decide to act."""
@@ -145,7 +150,12 @@ async def send(address: str, text: str, *, force: bool = False) -> str:
     if _dry(f"would send to {address}: {text!r}"):
         return "{}"
     argv = ["hc", "send", "--json"] + (["--force"] if force else []) + [address, text]
-    return await _run(*argv)
+    # Sent from a Herdr terminal, hc wraps the text as <hc from="t67">…</hc> and the agent
+    # takes it for another session's message, not its user's: a test session answered that
+    # it would not act on such a request. These are the owner's own words, passed by his
+    # gate, so they arrive as typed (his decision, 2026-12-10). Hodor is then the only
+    # guard against a misheard phrase.
+    return await _run(*argv, env=_as_owner())
 
 
 async def show(address: str) -> None:
