@@ -33,10 +33,13 @@ PROFILE = HOME / "voice.npy"
 SAMPLE_RATE = 16000
 AWAKE_SECONDS = float(os.environ.get("HODOR_AWAKE", "40"))
 # Cosine similarity of a whole turn to the voiceprint. Below LOW: not Yuri. Between: probably
-# Yuri, ask first. Measured on synthetic voices: the enrolled voice 0.59-0.81 on new phrases,
-# four other voices 0.12-0.38. `hodor enroll` prints Yuri's own range to adjust by.
-LOW = float(os.environ.get("HODOR_VOICE_LOW", "0.45"))
-HIGH = float(os.environ.get("HODOR_VOICE_HIGH", "0.55"))
+# Yuri, ask first. Set with the owner on 2026-12-10 for the profile enrolled through his
+# headphones: live, his phrases scored 0.49-0.82 (half of them "unsure" at the old 0.55, so
+# every send asked for a «да»); synthetic voices and a cough scored -0.02-0.11. Real other
+# speakers were not measured: raise these if someone else's voice gets through.
+# `hodor enroll` prints the owner's own range to adjust by.
+LOW = float(os.environ.get("HODOR_VOICE_LOW", "0.35"))
+HIGH = float(os.environ.get("HODOR_VOICE_HIGH", "0.45"))
 # The wake word alone is too short to tell voices apart (others reached 0.41, the enrolled
 # voice 0.44): it only keeps out a clearly different voice. The turn is what gets checked.
 WAKE_LOW = float(os.environ.get("HODOR_WAKE_LOW", "0.25"))

@@ -4,7 +4,7 @@ from hodor.listen import Voice, verdict
 def test_verdict():
     assert verdict(None) is Voice.SHORT
     assert verdict(0.3) is Voice.OTHER
-    assert verdict(0.5) is Voice.UNSURE
+    assert verdict(0.4) is Voice.UNSURE
     assert verdict(0.7) is Voice.YURI
 
 

@@ -167,7 +167,9 @@ class Hodor:
                         await self.say(sentence)
                 if self._speaker:
                     self._speaker.muted = True  # the reading is the answer; nothing after it
-                return _text(f"read aloud in full ({len(text)} chars). Say nothing more.")
+                # The model sees what was read: asked to read "the draft" again, it can tell
+                # whether the reply held one or only pointed at a file.
+                return _text(f"Read aloud in full ({len(text)} chars); say nothing more now. What was read:\n{text[-6000:]}")
             return _text(text[-12000:])
 
         @tool("send_to_session", "Type text into a session and press Enter. Goes through Hodor's confirmation gate.",

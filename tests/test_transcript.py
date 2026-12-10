@@ -49,3 +49,35 @@ def test_transcript_for_joins_pid_and_session(tmp_path, monkeypatch):
 def test_speakable_drops_markdown():
     lines = transcript.speakable("## Итог\n- **API.** см. `src/a.ts`\n| a | b |\n|---|---|\n```py\nx=1\n```\n[док](http://x)")
     assert lines == ["Итог", "API. см. src/a.ts", "a, b", "(тут блок кода, пропускаю)", "док"]
+
+
+def test_a_fenced_draft_is_read_and_code_is_not():
+    from hodor.transcript import speakable
+
+    reply = """Черновик — копируй блок ниже:
+
+```
+Роман, привіт! Подивився на звіт.
+Оцінка: день-два роботи, точніше скажу завтра.
+```
+
+А запускается так:
+
+```sh
+uv run hodor voice --open
+```
+"""
+    lines = speakable(reply)
+    assert "Роман, привіт! Подивився на звіт." in lines
+    assert "Оцінка: день-два роботи, точніше скажу завтра." in lines
+    assert sum("блок кода" in ln for ln in lines) == 1
+    assert not any("uv run" in ln for ln in lines)
+
+
+def test_untagged_code_is_still_skipped():
+    from hodor.transcript import is_prose
+
+    assert not is_prose("", "x = compute(a, b)\nprint(x)\n")
+    assert not is_prose("", "$ git status\n$ git push\n")
+    assert not is_prose("python", "просто текст\n")
+    assert is_prose("", "Привет! Это черновик письма.\nВторая строка, с запятой.\n")
