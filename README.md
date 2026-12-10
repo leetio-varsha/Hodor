@@ -4,7 +4,7 @@ A hands-free voice assistant for the agent sessions running in [Herdr](https://h
 Say "Hey Hodor", ask what the sessions are doing, tell one of them what to do next, and
 hear the answer. Hodor also speaks up on its own when an agent finishes or waits for you.
 
-Status: the core works in a text console and by voice (front end B, no wake word yet). Design: [docs/DESIGN.md](docs/DESIGN.md).
+Status: the core works in a text console and by voice (front end B: wake word and voiceprint on the Mac). Design: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it (text, no voice yet)
 
@@ -13,7 +13,8 @@ uv sync
 uv run hodor sessions   # what every session is doing
 uv run hodor chat       # talk by typing; announcements appear as they happen
 uv run hodor watch      # only the announcements
-uv run hodor voice      # by voice: microphone + headphones (needs portaudio: brew install portaudio)
+uv run hodor enroll     # once: record your voiceprint
+uv run hodor voice      # by voice: sleeps until «Эй, Ходор», answers only your voice
 uv run pytest           # the confirmation gate's rules
 ```
 
@@ -58,3 +59,30 @@ Keys never go into this repo. `src/hodor/secrets.py` takes a key from the enviro
 when unset, from its Bitwarden item (the vault must be unlocked: `bw unlock --raw >
 ~/.bw_session`). Claude needs no key: it runs on the Claude subscription through the Agent
 SDK, and `ANTHROPIC_API_KEY` must stay unset.
+
+## Model backend
+
+`HODOR_BACKEND=subscription` (default) runs the model through the Agent SDK on the Claude
+plan. `HODOR_BACKEND=api` calls the Claude API directly (`src/hodor/api_brain.py`), billed
+per token to the Console organization; credentials come from `ant auth login`, never from
+`ANTHROPIC_API_KEY` (the CLI removes it). Same model (`claude-haiku-5-5`), prompt, tools
+and gate.
+
+Measured 2026-12-10, 20 status questions each, end of the owner's words to the first
+spoken sentence: subscription median 1.37 s, p90 1.68 s, worst 5.30 s; API median 0.88 s,
+p90 1.14 s, worst 1.50 s. The API path has no CLI hop and thinking is reliably off there
+(the subscription CLI kept thinking despite `thinking: disabled`).
+
+## Calls (Tiho)
+
+Tiho records calls, and Hodor's voice must not land in them. While Tiho reports a call
+in `~/Library/Application Support/Tiho/call-state.json` (`call: true`, written by a
+running Tiho), Hodor says nothing and hears nothing: the answer in flight is dropped,
+the microphone stops before the wake word and before recognition, announcements are
+held. When the call ends he is back as he was (awake or asleep) and tells what was held:
+«Пока ты был на звонке: …». No file, a stale file, or a pid that is not Tiho: he works
+as usual. `HODOR_QUIET_ON=listening` mutes for Tiho's whole listening window instead.
+
+Tiho, in turn, does not count Hodor as a call: it excludes the process whose command
+line contains `hodor voice` (`DETECT_EXCLUDE_CMD` in Tiho's `.env`). Keep that launch
+command, or change the pattern there.

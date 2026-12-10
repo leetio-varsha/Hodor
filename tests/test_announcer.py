@@ -9,9 +9,10 @@ def S(state, msg="готово, ждём твоего «да»", addr="t8", app=
     return Session(addr, "Zoria / 1", app, state, msg, "Эпик", "/x", "sp", "tb")
 
 
-def test_phrases():
-    assert phrase(S("done")) == "Zoria закончил: готово, ждём твоего «да»"
-    assert phrase(S("blocked", msg=None)).startswith("Zoria ждёт тебя")
+def test_phrases_name_the_session_only():
+    assert phrase(S("done")) == "Zoria: готово."
+    assert phrase(S("blocked", msg=None)) == "Zoria ждёт тебя."
+    assert phrase(S("blocked", msg="approve Bash: python3 - <<'EOF' import sys")) == "Zoria ждёт подтверждения."
     assert phrase(S("working")) is None
 
 
@@ -36,7 +37,7 @@ def run(steps, settle=0.01):
 
 
 def test_working_to_done_is_announced():
-    assert run([S("working"), S("done")]) == ["Zoria закончил: готово, ждём твоего «да»"]
+    assert run([S("working"), S("done")]) == ["Zoria: готово."]
 
 
 def test_flicker_back_to_work_is_not():

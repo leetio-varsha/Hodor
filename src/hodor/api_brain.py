@@ -1,0 +1,103 @@
+"""Hodor's model on the Claude API instead of the subscription (HODOR_BACKEND=api).
+
+Same system prompt, same tools, same gate; only the transport differs. Credentials come
+from the environment the Anthropic SDK reads: an `ant auth login` profile here (the CLI
+removes ANTHROPIC_API_KEY so the subscription path never bills a key by accident).
+Billed per token to the Console organization, so it stays opt-in.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any
+
+import anthropic
+
+# Private in claude-agent-sdk, but it is the converter the subscription path already uses
+# for the same tool definitions; tests break loudly if it moves.
+from claude_agent_sdk import _build_input_schema
+
+MODEL = os.environ.get("HODOR_API_MODEL", "claude-haiku-5-5")
+EFFORT = os.environ.get("HODOR_EFFORT", "low")
+MAX_TOOL_ROUNDS = 8
+# Messages kept across turns; older ones are dropped at a user turn boundary.
+HISTORY = 40
+
+
+def _result_text(out: dict[str, Any]) -> str:
+    return "".join(c.get("text", "") for c in out.get("content", [])) or "(empty)"
+
+
+class ApiBrain:
+    def __init__(self, system: str, tools: list[Any]):
+        self.client = anthropic.AsyncAnthropic()
+        self.system = system
+        self.handlers = {t.name: t.handler for t in tools}
+        # Tool inputs here are a few short fields, so eager input streaming buys nothing
+        # and would move input validation onto us; it stays off.
+        self.tools = [
+            {"name": t.name, "description": t.description, "input_schema": _build_input_schema(t)}
+            for t in tools
+        ]
+        self.messages: list[dict[str, Any]] = []
+
+    async def think(self, text: str, speaker: Any) -> bool:
+        """Run one owner turn, streaming text into `speaker`. False when the API failed."""
+        start = len(self.messages)
+        self.messages.append({"role": "user", "content": text})
+        try:
+            for _ in range(MAX_TOOL_ROUNDS):
+                async with self.client.messages.stream(
+                    model=MODEL,
+                    max_tokens=1024,
+                    system=self.system,
+                    tools=self.tools,
+                    messages=self.messages,
+                    # Spoken replies need no reasoning; disabled is accepted at low effort.
+                    thinking={"type": "disabled"},
+                    output_config={"effort": EFFORT},
+                ) as stream:
+                    async for ev in stream:
+                        if ev.type == "text":
+                            await speaker.text(ev.text)
+                        elif ev.type == "content_block_start" and ev.content_block.type == "tool_use":
+                            speaker.tool_started(ev.content_block.name)
+                        elif ev.type == "content_block_stop":
+                            await speaker.block_end()
+                    msg = await stream.get_final_message()
+                self.messages.append({"role": "assistant", "content": msg.content})
+                uses = [b for b in msg.content if b.type == "tool_use"]
+                if msg.stop_reason != "tool_use" or not uses:
+                    break
+                results = []
+                for b in uses:
+                    handler = self.handlers.get(b.name)
+                    if handler is None or not isinstance(b.input, dict):
+                        results.append({"type": "tool_result", "tool_use_id": b.id, "is_error": True,
+                                        "content": f"unknown tool or bad input: {b.name}"})
+                        continue
+                    out = await handler(b.input)
+                    results.append({"type": "tool_result", "tool_use_id": b.id,
+                                    "is_error": bool(out.get("is_error")), "content": _result_text(out)})
+                self.messages.append({"role": "user", "content": results})
+        except asyncio.CancelledError:
+            # The owner spoke over the answer: forget this turn, keep the history valid.
+            del self.messages[start:]
+            raise
+        except anthropic.APIError as e:
+            # Keep the history valid for the next turn: drop this turn entirely.
+            del self.messages[start:]
+            print(f"[api] {type(e).__name__}: {getattr(e, 'message', e)}", flush=True)
+            return False
+        self._trim()
+        return True
+
+    def _trim(self) -> None:
+        if len(self.messages) <= HISTORY:
+            return
+        cut = len(self.messages) - HISTORY
+        while cut < len(self.messages) and not (
+            self.messages[cut]["role"] == "user" and isinstance(self.messages[cut]["content"], str)
+        ):
+            cut += 1
+        del self.messages[:cut]
