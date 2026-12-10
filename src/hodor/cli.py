@@ -19,7 +19,7 @@ from .announcer import Announcer
 
 
 def _say(prefix: str = "Ходор"):
-    async def say(text: str) -> None:
+    async def say(text: str, _session=None) -> None:
         print(f"\r{prefix}: {text}\n> ", end="", flush=True)
     return say
 
@@ -65,23 +65,30 @@ async def voice(open_mic: bool = False) -> None:
     await run(open_mic=open_mic)
 
 
-async def record() -> None:
+async def record(names: list[str]) -> None:
     from .rehearsal import record as rec
 
-    await asyncio.to_thread(rec)
+    await asyncio.to_thread(rec, names or None)
 
 
-async def replay(files: list[str], gap: float, tail: float, sound: bool, open_mic: bool) -> None:
+async def replay(files: list[str], gap: float, tail: float, sound: bool, open_mic: bool,
+                 live: bool = False, only: str = "") -> None:
     from .rehearsal import script
     from .voice import run
 
     if not files:
         raise SystemExit("replay: назови записи, например: hodor replay wake status over@4")
-    os.environ["HODOR_DRY_RUN"] = "1"  # a rehearsal never types into a session
     from . import herdr
 
-    herdr.SELF = None  # and sees every session, the one it was started from included
-    await run(open_mic=open_mic, script=script(files, gap), sound=sound, tail=tail)
+    if live:
+        # Really sends and hears the answers, but only inside the sandbox named here.
+        herdr.ONLY = set(filter(None, only.split(",")))
+        if not herdr.ONLY:
+            raise SystemExit("replay --live: назови тестовые сессии, например: --only t6d,t6e")
+    else:
+        os.environ["HODOR_DRY_RUN"] = "1"  # a rehearsal never types into a session
+        herdr.SELF = None  # and sees every session, the one it was started from included
+    await run(open_mic=open_mic, script=script(files, gap), sound=sound, tail=tail, live=live)
 
 
 async def voices(everyone: bool = False, names: list[str] | None = None, native: bool = False) -> None:
@@ -114,12 +121,15 @@ def main() -> None:
     p.add_argument("--gap", type=float, default=3.0, help="replay: seconds of silence before each file")
     p.add_argument("--tail", type=float, default=25.0, help="replay: seconds to keep running after the last file")
     p.add_argument("--sound", action="store_true", help="replay: play Hodor's answers on the real output")
+    p.add_argument("--live", action="store_true", help="replay: really send, to the sessions named by --only and no others")
+    p.add_argument("--only", default="", help="replay --live: the test sessions' addresses, comma-separated")
     a = p.parse_args()
     cmd = a.command
     try:
         runs = {"chat": chat, "sessions": sessions, "watch": watch, "enroll": enroll,
                 "voice": lambda: voice(open_mic=a.open), "voices": lambda: voices(everyone=a.all, names=a.files, native=a.ru),
-                "record": record, "replay": lambda: replay(a.files, a.gap, a.tail, a.sound, a.open)}
+                "record": lambda: record(a.files),
+                "replay": lambda: replay(a.files, a.gap, a.tail, a.sound, a.open, a.live, a.only)}
         asyncio.run(runs[cmd]())
     except KeyboardInterrupt:
         pass

@@ -52,6 +52,7 @@ from .announcer import Announcer
 from .callstate import POLL_SECONDS, CallState
 from .core import Hodor
 from .fade import QUICK, Fader
+from .focus import spoken_names  # noqa: F401 — also imported from here by the tests
 from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 
 # Brian: deep, calm, multilingual. Any premade voice id works (HODOR_VOICE).
@@ -137,33 +138,6 @@ def strip_keyterm_echo(text: str, terms: list[str], run: int = 4) -> str:
     return kept.strip(" ,;")
 
 
-_TRANSLIT = [
-    ("sch", "ш"), ("sh", "ш"), ("ch", "ч"), ("zh", "ж"), ("kh", "х"), ("ph", "ф"), ("th", "т"), ("ck", "к"),
-    ("ee", "и"), ("ea", "и"), ("oo", "у"), ("ia", "ия"), ("ya", "я"), ("yu", "ю"), ("qu", "кв"),
-    ("a", "а"), ("b", "б"), ("c", "к"), ("d", "д"), ("e", "е"), ("f", "ф"), ("g", "г"), ("h", "х"), ("i", "и"),
-    ("j", "дж"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"), ("q", "к"), ("r", "р"),
-    ("s", "с"), ("t", "т"), ("u", "у"), ("v", "в"), ("w", "в"), ("x", "кс"), ("y", "и"), ("z", "з"),
-]
-
-
-def spoken_names(names: list[str], limit: int = 40) -> list[str]:
-    """Session names as recognition should expect to hear them: each Latin word as it is and
-    in a rough Russian spelling («Zoria» -> «Зория»). The owner says them in Russian, and
-    recognition wrote «в Зории» as «за ария»."""
-    out: list[str] = []
-    for name in names:
-        for word in re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", name):
-            forms = [word]
-            if word.isascii():
-                rest, ru = word.lower(), ""
-                while rest:
-                    for src, dst in _TRANSLIT:
-                        if rest.startswith(src):
-                            ru, rest = ru + dst, rest[len(src):]
-                            break
-                forms.append(ru.capitalize())
-            out += [f for f in forms if f not in out]
-    return out[:limit]
 # ElevenLabs closes the connection above 5 open synthesis contexts, and each spoken phrase
 # is one context. Phrases wait in Hodor's own queue and at most this many are synthesizing.
 MAX_TTS_IN_FLIGHT = 2
@@ -303,10 +277,12 @@ async def run(
     script: list[tuple[float, bytes]] | None = None,
     sound: bool = False,
     tail: float = 25.0,
+    live: bool = False,
 ) -> None:
     """The live voice loop; with `script`, a rehearsal: those recordings play as the
     microphone (see rehearsal.py), the run ends `tail` seconds after the last one, and
-    the announcer stays off so the log holds only the rehearsal."""
+    the announcer stays off so the log holds only the rehearsal. A `live` rehearsal runs
+    the announcer too: it sends for real, inside the sandbox (herdr.ONLY)."""
     key = secrets.get("ELEVENLABS_API_KEY")
     ear = None if open_mic else Ear()
     rehearsal = script is not None
@@ -336,11 +312,14 @@ async def run(
     fader = Fader()
     fader.attach(speaker)
     try:
-        session_names = spoken_names(sorted({s.space for s in await herdr.sessions() if s.space}))
+        seen = await herdr.sessions()
+        # Spaces first (they are said most), then what tells the sessions of one space apart.
+        session_names = spoken_names(sorted({s.space for s in seen if s.space})
+                                     + sorted({s.name.split(", ", 1)[1] for s in seen if ", " in s.name}))
     except Exception:  # noqa: BLE001 — recognition works without the hints
         session_names = []
     # Without these Scribe heard «Ходор, спи» as English "Hodder's P." and «в Зории» as «за ария».
-    keyterms = ["Ходор", "Ходор, спи", "спи", "отбой", "стоп", *session_names]
+    keyterms = ["Ходор", "Ходор, спи", "спи", "отбой", "стоп", "сессия", "сессии", *session_names]
     stt = ElevenLabsRealtimeSTTService(
         api_key=key, settings=ElevenLabsRealtimeSTTService.Settings(
             language=Language.RU,
@@ -506,12 +485,41 @@ async def run(
         if courier[0] is None or courier[0].done():
             courier[0] = asyncio.create_task(deliver_held())
 
-    async def news(text: str) -> None:
-        """From the announcer: said at once when no one is talking, else held for a pause."""
+    async def news(text: str, s: herdr.Session | None = None) -> None:
+        """From the announcer: said at once when no one is talking, else held for a pause.
+        The session in focus is not announced: its reply is told (tell_reply)."""
+        focus = hodor.current_focus()
+        if s is not None and s.state == "done" and focus and focus.address == s.address:
+            asyncio.create_task(tell_reply(s))
+            return
         if quiet["on"] or not in_conversation():
+            if s is not None and not quiet["on"]:
+                hodor.note_announced(s)  # «прочитай» right after it is about this session
             await announce(text)  # (on a call, announce holds it)
             return
         hold(text, "talking")
+
+    async def tell_reply(s: herdr.Session) -> None:
+        """The session the owner is talking with has answered: wait for a pause, then tell
+        its reply as a turn of the conversation (a «стоп» or a new phrase cuts it), and
+        listen for a while after it without the wake word."""
+        while quiet["on"] or in_conversation():
+            await asyncio.sleep(0.3)
+        print(f"[focus reply] {s.name}", flush=True)
+
+        async def tell() -> None:
+            try:
+                if ear:
+                    ear.keep_awake()
+                await hodor.report(s)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 — one bad report does not end the session
+                print(f"[error] {e!r}", flush=True)
+                await announce(f"{s.name}: готово.")
+
+        turn.update(text="", spoke=False)
+        turn["task"] = asyncio.create_task(tell())
 
     async def call_watch() -> None:
         """Go quiet when Tiho reports a call, and come back as he was when it ends."""
@@ -626,7 +634,7 @@ async def run(
                 ear.keep_awake()
             return
         if merge:
-            text = f"{turn['text']} {text}"
+            text = f"{turn['text']} {text}".strip()
             print(f"[merged] {text}", flush=True)
         turn.update(text=text, spoke=False)
         turn["task"] = asyncio.create_task(handle(text, voice))
@@ -697,13 +705,18 @@ async def run(
         print("[rehearsal over]", flush=True)
         await worker.cancel()
 
-    watcher = asyncio.create_task(end_rehearsal() if rehearsal else Announcer(news).run())
+    announcer = Announcer(news)
+    announcer.always = lambda s: bool((f := hodor.current_focus()) and f.address == s.address)
+    watcher = asyncio.create_task(end_rehearsal() if rehearsal else announcer.run())
+    live_news = asyncio.create_task(announcer.run()) if rehearsal and live else None
     pumper = asyncio.create_task(pump_watch())
     caller = asyncio.create_task(call_watch())
     try:
         await WorkerRunner(handle_sigint=True).run(worker)
     finally:
         watcher.cancel()
+        if live_news:
+            live_news.cancel()
         pumper.cancel()
         caller.cancel()
         await hodor.stop()

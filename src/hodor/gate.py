@@ -84,7 +84,8 @@ def risky_words(text: str) -> list[str]:
 
 
 def assess(text: str, *, target_state: str | None, ambiguous: bool = False,
-           verbatim: bool = True, unsure: bool = False, hint: int = 0) -> tuple[Level, str]:
+           verbatim: bool = True, unsure: bool = False, hint: int = 0,
+           off_focus: bool = False) -> tuple[Level, str]:
     """The level for sending `text` to a session, and why."""
     reasons = []
     level = Level.WINDOW
@@ -98,6 +99,10 @@ def assess(text: str, *, target_state: str | None, ambiguous: bool = False,
     if ambiguous:
         level = max(level, Level.ASK)
         reasons.append("подходит больше одной сессии")
+    if off_focus:
+        # Not the session of the conversation: the owner confirms the name he hears.
+        level = max(level, Level.ASK)
+        reasons.append("это не та сессия, с которой мы сейчас говорим")
     if not verbatim:
         level = max(level, Level.ASK)
         reasons.append("это не дословно твои слова")
@@ -141,12 +146,15 @@ class Pending:
     level: Level
     reason: str
     force: bool = False      # the agent is blocked: hc send needs --force
+    brief: bool = False      # the dialogue with this session is under way: fewer words
     since: float = field(default_factory=time.monotonic)
 
     def expired(self) -> bool:
         return time.monotonic() - self.since > PENDING_TTL
 
     def readback(self) -> str:
+        if self.level == Level.WINDOW and self.brief:
+            return f"В {self.where}: «{self.text.rstrip('. ')}»."
         if self.level == Level.WINDOW:
             return f"Отправляю в {self.where}: «{self.text}». Скажи «стоп», чтобы отменить."
         if self.level == Level.ASK:

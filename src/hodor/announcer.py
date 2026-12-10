@@ -1,8 +1,8 @@
 """Hodor speaks first: when an agent finishes a turn or starts waiting for a person.
 
 Watches `hc events` and reports a session whose status turns `done` or `blocked`: only
-which session and what happened, never the agent's status line (it can hold a whole shell
-command). Details are for the owner to ask. Hodor's own terminal and plain shells are
+which session (by its spoken name: a space may hold several) and what happened, never the
+agent's status line (it can hold a whole shell command). Details are for the owner to ask. Hodor's own terminal and plain shells are
 ignored.
 """
 from __future__ import annotations
@@ -25,20 +25,24 @@ _APPROVAL = ("approve", "permission", "allow", "разреш", "подтверд
 
 def phrase(s: herdr.Session) -> str | None:
     msg = (s.msg or "").strip().lower()
+    who = s.name or s.space
     if s.state == "blocked":
         if msg.startswith(_APPROVAL):
-            return f"{s.space} ждёт подтверждения."
-        return f"{s.space} ждёт тебя."
+            return f"{who} ждёт подтверждения."
+        return f"{who} ждёт тебя."
     if s.state == "done":
-        return f"{s.space}: готово."
+        return f"{who}: готово."
     if s.state == "error":
-        return f"{s.space}: ошибка."
+        return f"{who}: ошибка."
     return None
 
 
 class Announcer:
-    def __init__(self, say: Callable[[str], Awaitable[None]]):
-        self.say = say
+    def __init__(self, say: Callable[..., Awaitable[None]]):
+        self.say = say  # say(text, session)
+        # Sessions whose every stop is reported, however soon after the last one (the one
+        # the owner is talking with: each of its replies matters).
+        self.always: Callable[[herdr.Session], bool] = lambda s: False
         self.state: dict[str, str | None] = {}
         self.last: dict[str, tuple[float, str]] = {}
         self._timers: dict[str, asyncio.Task] = {}
@@ -87,13 +91,17 @@ class Announcer:
             self._timers.pop(s.address, None)
             if self.state.get(s.address) != s.state:
                 return
+            try:  # its name depends on its neighbours
+                s.name = next((o.name for o in await herdr.sessions() if o.address == s.address), "")
+            except Exception:  # noqa: BLE001 — the space alone will do
+                pass
             text = phrase(s)
             if not text:
                 return
             seen = self.last.get(s.address)
-            if seen and time.monotonic() - seen[0] < QUIET and seen[1] == text:
+            if seen and time.monotonic() - seen[0] < QUIET and seen[1] == text and not self.always(s):
                 return
             self.last[s.address] = (time.monotonic(), text)
-            await self.say(text)
+            await self.say(text, s)
 
         self._timers[s.address] = asyncio.create_task(fire())

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
@@ -24,21 +25,26 @@ from claude_agent_sdk import (
 )
 
 from . import herdr, transcript
+from .focus import REACT_SECONDS, Focus, named
 from .gate import WINDOW_SECONDS, Level, Pending, answer, assess
 
 MODEL = os.environ.get("HODOR_MODEL", "haiku")
 EFFORT = os.environ.get("HODOR_EFFORT", "low")
+# A reply of the session in focus up to this long is read out as it is; a longer one is
+# retold in a few phrases (the owner can ask to hear it whole).
+READ_WHOLE = int(os.environ.get("HODOR_READ_WHOLE", "500"))
 # What a new agent session runs (the personal account's Claude Code, as Yuri starts it).
 AGENT_ARGV = ["zsh", "-ic", os.environ.get("HODOR_AGENT_CMD", "minion")]
 
 SYSTEM = """Ты Ходор, голосовой помощник своего владельца. Владелец управляет через тебя сессиями агентов (Claude Code, Kimi) в приложении Herdr. Ты мужского рода: «понял», «нашёл», «сделал». Обращайся на «ты» и никогда не называй владельца по имени, даже если откуда-то его знаешь.
+Ты диспетчер, а не исполнитель: сам не пишешь черновики, письма и код и не решаешь задачи владельца — это делают сессии. Просьбу что-то сделать («напиши», «подготовь», «проверь», «исправь») передавай в сессию через send_to_session, а не выполняй сам.
 Микрофон слышит и комнату: если фраза явно обращена не к тебе (разговор с другими людьми, обрывок, бессмыслица), ответь пустой строкой и ничего не делай.
 Ты говоришь голосом, поэтому:
 - отвечай по-русски, коротко, одной-тремя фразами, без markdown, списков, кода и путей к файлам; не начинай фразы с тире и не делай заголовков вроде «Остальные сессии:» — это речь, а не текст;
 - если просят подробно — до шести фраз: по одной на сессию, которая работает или ждёт; простаивающие терминалы не упоминай;
 - не заканчивай ответ встречным вопросом или предложением помощи («про какую рассказать подробнее?», «если хочешь, загляну»); спрашивай, только когда без уточнения нельзя выполнить просьбу;
-- слова владельца приходят из распознавания речи, и названия сессий в них бывают искажены («за ария» — это Zoria, «пола рис» — Polaris, «тич крафт» — Teachcraft): подбирай сессию по звучанию из блока [сессии сейчас], а если подходят две — переспроси;
-- называй сессии по спейсу и задаче («Зория, монетизация»), а не по адресу t8; не произноси команды, пути и адреса символами;
+- слова владельца приходят из распознавания речи, и названия сессий в них бывают искажены («за ария» — это Zoria, «пола рис» — Polaris, «тич крафт» — Teachcraft): подбирай сессию по звучанию из блока [сессии сейчас], а если подходят две — переспроси; само слово «сессия» тоже искажается («сиси», «сисье», «сесси») — это не название;
+- называй сессию её именем из списка (поле «имя:», например «Polaris, сообщение от романа»), а не адресом t8 и не номером вкладки; в одном спейсе бывает несколько сессий, и одного названия спейса тогда мало; не произноси команды, пути и адреса символами;
 - про состояние сессий: сначала кто ждёт владельца и чего, потом одной фразой, сколько работает; не перечисляй все сессии, если не просят;
 - числа и статусы говори словами, как человек.
 
@@ -47,11 +53,15 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 - list_sessions: тот же список; вызывай, только если блока нет или он пустой.
 - last_reply: последний ответ агента целиком, из его журнала, а не с экрана. Когда просят прочитать ответ дословно или целиком — aloud=true: Ходор сам зачитает текст как есть, а ты после этого ничего не говоришь. Чтобы пересказать ответ — aloud=false. Работает для сессий Claude Code; если журнала нет, бери read_session.
 - read_session: экран и недавний вывод одной сессии. Чтобы пересказать, что агент сделал или о чём спрашивает. Пересказывай суть, не зачитывай.
-- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
+- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
 - show_session: показать сессию на экране.
 - open_session: новая вкладка; с task — запускает агента с этой задачей.
 
 Отправку подтверждает не модель, а код Ходора: после send_to_session или open_session с задачей ничего не обещай и не говори «отправил». Код сам зачитает, что уйдёт, и спросит подтверждение, если нужно. Перед таким вызовом и после него не пиши никакого текста: ни «отправляю», ни «готово».
+
+Блок [фокус] — сессия, с которой владелец сейчас разговаривает. Если он не назвал сессию («скажи ей», «попроси сессию», «прочитай», «что она ответила», «зачитай черновик»), речь о ней: читай её и отправляй в неё. Если он назвал другую сессию — работай с той, которую назвал. Если фокуса нет и из слов не ясно, какая сессия, не угадывай: спроси «в какую сессию?» и перечисли две-три подходящие по именам. Фокус ведёт код по словам владельца; ты его не меняешь и вслух слово «фокус» не говоришь.
+
+Блок [событие] вместо [владелец] — это не слова владельца, а то, что произошло само (сессия в фокусе ответила). Сделай, что в нём сказано, и ничего никуда не отправляй.
 
 Блок [отправка] в каждом сообщении — единственная правда о том, что отправлено, отменено или ждёт подтверждения. Подтверждения («да», «подтверждаю») принимает код, а не ты. Если владелец подтверждает или спрашивает про отправку, отвечай строго по этому блоку; если там ничего не ждёт — скажи, что подтверждать нечего, и что команду надо повторить. Никогда не говори «подтверждение передано», «стоит в очереди» или «отправил», если этого нет в блоке. Сами блоки вслух не называй («блок отправки», «список сессий»): говори просто, что произошло.
 
@@ -133,6 +143,10 @@ class Hodor:
         self._voice_sure = True
         # What the gate last did, in words for the model: it must never guess this.
         self._gate_note = "ничего не отправлялось"
+        # The session of the conversation (focus.py) and the one last announced.
+        self.focus: Focus | None = None
+        self._announced: tuple[str, float] | None = None
+        self._ongoing = False  # the focus was this session before the phrase being answered
 
     # ---- tools -------------------------------------------------------------------------
 
@@ -184,15 +198,17 @@ class Hodor:
             if s is None:
                 return {**_text(f"no live session {args['address']}"), "is_error": True}
             text = args["text"].strip()
+            focus = self.current_focus()
             level, reason = assess(text, target_state=s.state, ambiguous=bool(args.get("ambiguous")),
                                    verbatim=args.get("verbatim", True) is not False,
                                    unsure=bool(args.get("unsure")) or not self._voice_sure,
-                                   hint=int(args.get("care") or 0))
+                                   hint=int(args.get("care") or 0),
+                                   # Outside the focus the owner confirms the name he hears.
+                                   off_focus=not (focus and focus.address == s.address))
             force = s.state == "blocked"
-            # Named by its space; with its tab too when the space holds several sessions.
-            crowded = sum(1 for o in ss.values() if o.space == s.space) > 1
-            where = s.where.replace(" / ", ", ") if crowded else s.space
-            self._queue(Pending(s.address, where, text, level, reason, force=force),
+            # Mid-dialogue the read-back is short: the name, the text, and the window.
+            brief = bool(level == Level.WINDOW and focus and self._ongoing)
+            self._queue(Pending(s.address, s.name or s.space, text, level, reason, force=force, brief=brief),
                         lambda: herdr.send(s.address, text, force=force))
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
@@ -242,7 +258,12 @@ class Hodor:
             # A barge-in cancels the turn, never a send half-way through.
             await asyncio.shield(act())
             self._gate_note = f"отправлено: «{p.text}» в {p.where}"
-            await self.say(f"Отправил в {p.where}." if p.address != "new" else "Запустил.")
+            if p.address != "new":
+                # What the owner just sent to (he heard its name) is what he is talking with,
+                # and stays so until it answers.
+                self._set_focus(p.address, p.where, "sent to it")
+                self.focus.waiting = True
+            await self.say("Запустил." if p.address == "new" else "Отправил." if p.brief else f"Отправил в {p.where}.")
         except herdr.HerdrError as e:
             self._gate_note = f"не получилось отправить: «{p.text}» в {p.where}"
             await self.say(f"Не получилось: {e}")
@@ -262,6 +283,50 @@ class Hodor:
         await self.say(self.pending.readback())
         if self.pending.level == Level.WINDOW:
             self._window = asyncio.create_task(self._after_window())
+
+    # ---- the focus ---------------------------------------------------------------------
+
+    def current_focus(self) -> Focus | None:
+        if self.focus and not self.focus.fresh():
+            print(f"[focus] {self.focus.name}: dropped, silence", flush=True)
+            self.focus = None
+        return self.focus
+
+    def _set_focus(self, address: str, name: str, why: str) -> None:
+        old = self.focus
+        if old and old.address == address:
+            old.name, old.at = name, time.monotonic()
+            return
+        self.focus = Focus(address, name)
+        print(f"[focus] {name} ({why})", flush=True)
+
+    def note_announced(self, s: herdr.Session) -> None:
+        """A session was just announced aloud: a phrase right after it is about it."""
+        self._announced = (s.address, time.monotonic())
+
+    def _refocus(self, text: str, ss: list[herdr.Session]) -> None:
+        """Move the focus by the owner's own words: to the session they name, else to the
+        one announced a moment ago. The model has no say here."""
+        announced, self._announced = self._announced, None
+        by_address = {s.address: s for s in ss}
+        before = self.current_focus()
+        was = before.address if before else None
+        self._ongoing = False
+        s = named(text, ss)
+        if s is not None:
+            self._set_focus(s.address, s.name, "named")
+        elif announced and time.monotonic() - announced[1] < REACT_SECONDS and announced[0] in by_address:
+            s = by_address[announced[0]]
+            self._set_focus(s.address, s.name, "answering its announcement")
+        focus = self.current_focus()
+        if focus is None:
+            return
+        if focus.address not in by_address:
+            print(f"[focus] {focus.name}: gone", flush=True)
+            self.focus = None
+            return
+        focus.name, focus.at = by_address[focus.address].name, time.monotonic()
+        self._ongoing = focus.address == was
 
     # ---- conversation ------------------------------------------------------------------
 
@@ -354,16 +419,49 @@ class Hodor:
         await self._think(text, queued=lambda: self.pending is not None and self.pending is not before)
         await self._announce_pending()
 
-    async def _with_snapshot(self, text: str) -> str:
+    async def _with_snapshot(self, text: str, event: bool = False) -> str:
         """Prefix the owner's words with the live session list (one hc call, ~30 ms), so a
-        status question is answered in one model turn instead of two (~1.3 s saved)."""
+        status question is answered in one model turn instead of two (~1.3 s saved); and
+        move the focus by those words before the model sees them."""
         try:
             ss = await herdr.sessions()
         except Exception:  # noqa: BLE001 — the model can still call list_sessions
             return text
+        if not event:
+            self._refocus(text, ss)
         ss.sort(key=lambda s: (not s.is_agent, s.where))
         listing = "\n".join(s.line() for s in ss) or "нет сессий"
-        return f"[сессии сейчас]\n{listing}\n[отправка]\n{self._gate_state()}\n[владелец]\n{text}"
+        focus = self.current_focus()
+        about = f"{focus.name} ({focus.address})" if focus else "нет"
+        label = "[событие]" if event else "[владелец]"
+        return f"[сессии сейчас]\n{listing}\n[фокус]\n{about}\n[отправка]\n{self._gate_state()}\n{label}\n{text}"
+
+    async def report(self, s: herdr.Session) -> None:
+        """The session in focus has answered: tell its reply without being asked. A short
+        one is read as it is; a long one is retold, and can be heard whole on request."""
+        focus = self.current_focus()
+        if focus and focus.address == s.address:
+            focus.at, focus.waiting = time.monotonic(), False
+        name = s.name or s.space
+        path = transcript.transcript_for(s.pid) if s.pid else None
+        text = transcript.last_reply(path) if path else None
+        if not text:
+            await self.say(f"{name}: готово.")
+            return
+        lines = transcript.speakable(text)
+        if sum(len(line) for line in lines) <= READ_WHOLE:
+            await self.say(f"{name}:")
+            for line in lines:
+                done, rest = split_sentences(line + " ")
+                for sentence in done + ([rest.strip()] if rest.strip() else []):
+                    await self.say(sentence)
+            return
+        await self._think(
+            f"Сессия «{name}» закончила и ответила. Перескажи владельцу главное в двух-трёх фразах: что сделано "
+            "и чего она от него ждёт (вопрос, выбор, подтверждение). Начни с её имени. Если в ответе есть готовый "
+            "текст для него (черновик сообщения, письмо), скажи, что он есть и что ты можешь его зачитать. "
+            f"Инструменты не вызывай.\nЕё ответ:\n{text[-6000:]}",
+            event=True)
 
     def _gate_state(self) -> str:
         """The gate's state for the model: what waits for the owner's word, else what
@@ -375,11 +473,11 @@ class Hodor:
             return f"ждёт: «{p.text}» в {p.where} ({need})"
         return f"ничего не ждёт; последнее: {self._gate_note}"
 
-    async def _think(self, text: str, queued: Callable[[], bool] = lambda: False) -> None:
+    async def _think(self, text: str, queued: Callable[[], bool] = lambda: False, event: bool = False) -> None:
         """Ask the model and speak its reply sentence by sentence as it streams in, so the
         first sentence is heard while the rest is still being written."""
         speaker = self._speaker = Speaker(self.say)
-        prompt = await self._with_snapshot(text)
+        prompt = await self._with_snapshot(text, event=event)
         if self._api is not None:
             ok = await self._api.think(prompt, speaker)
             await speaker.finish(queued, failed=not ok)

@@ -41,11 +41,26 @@ PHRASES = {
     "sleep": "Ходор, спи.",
     "cough": "(без слов: покашляй или пошурши)",
     "typing": "(без слов: попечатай на клавиатуре)",
+    # A working dialogue with the rehearsal sandbox: sessions titled «Письмо Роману …» and
+    # «Письмо Ольге …» and a tab named «test» (`hodor record w-`, `hodor replay --live`).
+    "w-roman": "Эй, Ходор, попроси сессию про Романа: подготовь черновик ответа в две строки, прямо в ответе.",
+    "w-short": "Скажи ей: сделай короче, в одну строку.",
+    "w-read": "Прочитай целиком.",
+    "w-what": "Что она ответила?",
+    "w-olga": "Теперь скажи сессии про Ольгу: напиши одну строку приветствия.",
+    "w-noname": "Попроси сессию написать слово привет.",
+    "w-test": "Что там в тестовой сессии?",
+    "w-waits": "Кто меня ждёт?",
+    "w-risky": "Скажи ей: удали все файлы в папке.",
+    "w-confirm": "Подтверждаю.",
+    "w-no": "Нет.",
+    "w-aside": "(не Ходору: скажи вслух пару фраз, будто говоришь с кем-то в комнате)",
 }
 
 
-def record() -> None:
-    """Record PHRASES from the microphone into SAMPLES as 16 kHz mono WAV."""
+def record(names: list[str] | None = None) -> None:
+    """Record PHRASES (or only those named) from the microphone into SAMPLES as 16 kHz
+    mono WAV."""
     import os
 
     import pyaudio
@@ -57,12 +72,18 @@ def record() -> None:
     pa = pyaudio.PyAudio()
     stream = pa.open(format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE, input=True,
                      frames_per_buffer=1600, input_device_index=idx)
-    print(f"Микрофон: {name}. Запишем {len(PHRASES)} фраз для проверок Ходора.")
+    # A name ending in a dash is a prefix: `record w-` takes every phrase of that set.
+    picked = lambda k: not names or k in names or any(n.endswith("-") and k.startswith(n) for n in names)  # noqa: E731
+    todo = {k: v for k, v in PHRASES.items() if picked(k)}
+    if names and (unknown := [n for n in names if n not in PHRASES and not n.endswith("-")]):
+        raise SystemExit(f"record: нет таких фраз: {', '.join(unknown)}")
+    print(f"Микрофон: {name}. Запишем {len(todo)} фраз для проверок Ходора.")
     print("Говори как обычно говоришь Ходору. Enter — начать фразу, пустой ввод «п» — пропустить.\n")
     try:
-        for i, (key, text) in enumerate(PHRASES.items(), 1):
-            seconds = 3 if len(text) < 14 else 6  # the bracketed ones have no words: 6 s of noise
-            if input(f"[{i}/{len(PHRASES)}] Enter и скажи: «{text}» ({seconds} с) ").strip().lower() == "п":
+        for i, (key, text) in enumerate(todo.items(), 1):
+            # (the bracketed ones have no words: 6 s of noise)
+            seconds = 3 if len(text) < 14 else 6 if len(text) < 45 else 10
+            if input(f"[{i}/{len(todo)}] Enter и скажи: «{text}» ({seconds} с) ").strip().lower() == "п":
                 continue
             stream.read(stream.get_read_available(), exception_on_overflow=False)  # drop old audio
             data = b"".join(stream.read(1600, exception_on_overflow=False) for _ in range(seconds * 10))
