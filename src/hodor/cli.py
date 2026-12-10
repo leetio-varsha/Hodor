@@ -6,6 +6,7 @@
   hodor voice      talk by voice: sleeps until "Эй, Ходор", answers only your voice
   hodor voice --open   no wake word, no voiceprint (a quiet room only)
   hodor enroll     record your voiceprint for `hodor voice`
+  hodor credits    how much of the month's ElevenLabs allowance is spent
 """
 from __future__ import annotations
 
@@ -103,6 +104,13 @@ async def enroll() -> None:
     await asyncio.to_thread(record)
 
 
+async def credits() -> None:
+    from . import credits as c, secrets
+
+    now = await asyncio.to_thread(c.fetch, secrets.get("ELEVENLABS_API_KEY"))
+    print(f"ElevenLabs: {now.used} из {now.limit} ({now.percent}%), обновится через {c.days(now.days_left)}.")
+
+
 async def watch() -> None:
     print("Слежу за сессиями. Ctrl+C — выход.")
     await Announcer(_say()).run()
@@ -113,7 +121,7 @@ def main() -> None:
         # Claude Code would bill the API with it; without it, the Claude subscription is used.
         print("ANTHROPIC_API_KEY ignored: Hodor runs on the Claude subscription.", file=sys.stderr)
     p = argparse.ArgumentParser(prog="hodor")
-    p.add_argument("command", choices=["chat", "sessions", "watch", "voice", "enroll", "voices", "record", "replay"], nargs="?", default="chat")
+    p.add_argument("command", choices=["chat", "sessions", "watch", "voice", "enroll", "voices", "record", "replay", "credits"], nargs="?", default="chat")
     p.add_argument("--open", action="store_true", help="voice: no wake word, no voiceprint")
     p.add_argument("--all", action="store_true", help="voices: every voice, not only the male ones")
     p.add_argument("--ru", action="store_true", help="voices: native Russian voices from the library")
@@ -128,7 +136,7 @@ def main() -> None:
     try:
         runs = {"chat": chat, "sessions": sessions, "watch": watch, "enroll": enroll,
                 "voice": lambda: voice(open_mic=a.open), "voices": lambda: voices(everyone=a.all, names=a.files, native=a.ru),
-                "record": lambda: record(a.files),
+                "record": lambda: record(a.files), "credits": credits,
                 "replay": lambda: replay(a.files, a.gap, a.tail, a.sound, a.open, a.live, a.only)}
         asyncio.run(runs[cmd]())
     except KeyboardInterrupt:

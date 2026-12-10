@@ -68,6 +68,13 @@ about it; a session that was sent something keeps it until it answers (30 minute
 
 `HODOR_IGNORE=t6d,t6g` makes the live Hodor leave such sessions alone meanwhile.
 
+## The speech allowance
+
+Recognition and speech draw on one monthly ElevenLabs allowance (Starter: 40,000). `hodor
+credits` prints how much is spent. While `hodor voice` runs it checks the account's counter
+every 10 minutes, logs it, and says so once when 75, 90 and 97 percent are crossed; the
+model has the figure too («сколько осталось озвучки?»).
+
 ## Two front ends, one core
 
 Both are built and compared on the same Russian test scenarios:

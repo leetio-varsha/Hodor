@@ -49,6 +49,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from . import herdr, secrets
 from .announcer import Announcer
+from . import credits
 from .callstate import POLL_SECONDS, CallState
 from .core import Hodor
 from .fade import QUICK, Fader
@@ -539,6 +540,23 @@ async def run(
         turn.update(text="", spoke=False)
         turn["task"] = asyncio.create_task(tell())
 
+    async def credits_watch() -> None:
+        """Keep an eye on the month's ElevenLabs allowance: the figure goes to the log and
+        to the model, and crossing a threshold is said aloud, once."""
+        while True:
+            try:
+                c = await asyncio.to_thread(credits.fetch, key)
+                hodor.credits = c.line()
+                print(f"[credits] {c.used}/{c.limit} ({c.percent}%), {credits.days(c.days_left)} до обновления", flush=True)
+                warned = credits.load_warned(c)
+                due = credits.warning(c, warned)
+                if due:
+                    credits.save_warned(c, warned + [due[0]])
+                    await news(due[1])
+            except Exception as e:  # noqa: BLE001 — the counter is a courtesy, not a dependency
+                print(f"[credits] {e!r}", flush=True)
+            await asyncio.sleep(credits.CHECK_SECONDS)
+
     async def call_watch() -> None:
         """Go quiet when Tiho reports a call, and come back as he was when it ends."""
         while True:
@@ -733,6 +751,7 @@ async def run(
     live_news = asyncio.create_task(announcer.run()) if rehearsal and live else None
     pumper = asyncio.create_task(pump_watch())
     caller = asyncio.create_task(call_watch())
+    counter = None if rehearsal else asyncio.create_task(credits_watch())
     try:
         await WorkerRunner(handle_sigint=True).run(worker)
     finally:
@@ -741,6 +760,8 @@ async def run(
             live_news.cancel()
         pumper.cancel()
         caller.cancel()
+        if counter:
+            counter.cancel()
         await hodor.stop()
         if ear:
             ear.close()
