@@ -53,6 +53,8 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 
 Отправку подтверждает не модель, а код Ходора: после send_to_session или open_session с задачей ничего не обещай и не говори «отправил». Код сам зачитает, что уйдёт, и спросит подтверждение, если нужно. Перед таким вызовом и после него не пиши никакого текста: ни «отправляю», ни «готово».
 
+Блок [отправка] в каждом сообщении — единственная правда о том, что отправлено, отменено или ждёт подтверждения. Подтверждения («да», «подтверждаю») принимает код, а не ты. Если владелец подтверждает или спрашивает про отправку, отвечай строго по этому блоку; если там ничего не ждёт — скажи, что подтверждать нечего, и что команду надо повторить. Никогда не говори «подтверждение передано», «стоит в очереди» или «отправил», если этого нет в блоке. Сами блоки вслух не называй («блок отправки», «список сессий»): говори просто, что произошло.
+
 Никогда не выдумывай статус сессии: только из блока [сессии сейчас] или из инструментов."""
 
 
@@ -129,6 +131,8 @@ class Hodor:
         self.spoken: Callable[[], Awaitable[None]] | None = None
         # False when the voiceprint only says "probably Yuri": every send then needs a "да".
         self._voice_sure = True
+        # What the gate last did, in words for the model: it must never guess this.
+        self._gate_note = "ничего не отправлялось"
 
     # ---- tools -------------------------------------------------------------------------
 
@@ -235,8 +239,10 @@ class Hodor:
         try:
             # A barge-in cancels the turn, never a send half-way through.
             await asyncio.shield(act())
+            self._gate_note = f"отправлено: «{p.text}» в {p.where}"
             await self.say(f"Отправил в {p.where}." if p.address != "new" else "Запустил.")
         except herdr.HerdrError as e:
+            self._gate_note = f"не получилось отправить: «{p.text}» в {p.where}"
             await self.say(f"Не получилось: {e}")
 
     async def _after_window(self) -> None:
@@ -295,6 +301,7 @@ class Hodor:
             return
         p = self.pending
         if p and p.expired():
+            self._gate_note = f"не отправлено, ответа не дождался: «{p.text}» в {p.where}"
             self.pending = self._action = None
             p = None
         if voice == "short":
@@ -303,6 +310,7 @@ class Hodor:
             verdict = answer(text, p.level)
             if verdict == "no":
                 self._cancel_window()
+                self._gate_note = f"отменено владельцем: «{p.text}» в {p.where}"
                 self.pending = self._action = None
                 await self.say("Отменил.")
             elif verdict == "yes" and p.level <= Level.ASK:
@@ -316,6 +324,7 @@ class Hodor:
             verdict = answer(text, p.level)
             if verdict == "no":
                 self._cancel_window()
+                self._gate_note = f"отменено владельцем: «{p.text}» в {p.where}"
                 self.pending = self._action = None
                 await self.say("Отменил.")
                 return
@@ -335,6 +344,7 @@ class Hodor:
                 return
             if p.level >= Level.ASK:
                 # Not an answer: drop it rather than let a later "да" fire it.
+                self._gate_note = f"не отправлено, владелец заговорил о другом: «{p.text}» в {p.where}"
                 self.pending = self._action = None
                 await self.say("Ладно, не отправляю.")
             # A window keeps running under a new request: only "стоп" stops it.
@@ -351,7 +361,17 @@ class Hodor:
             return text
         ss.sort(key=lambda s: (not s.is_agent, s.where))
         listing = "\n".join(s.line() for s in ss) or "нет сессий"
-        return f"[сессии сейчас]\n{listing}\n[владелец]\n{text}"
+        return f"[сессии сейчас]\n{listing}\n[отправка]\n{self._gate_state()}\n[владелец]\n{text}"
+
+    def _gate_state(self) -> str:
+        """The gate's state for the model: what waits for the owner's word, else what
+        happened last. Without it the model made this up («подтверждение передано»)."""
+        p = self.pending
+        if p and not p.expired():
+            need = {Level.WINDOW: "уйдёт само, если владелец не скажет «стоп»", Level.ASK: "ждёт «да» или «нет»",
+                    Level.CODE_WORD: "ждёт слова «подтверждаю»"}[p.level]
+            return f"ждёт: «{p.text}» в {p.where} ({need})"
+        return f"ничего не ждёт; последнее: {self._gate_note}"
 
     async def _think(self, text: str, queued: Callable[[], bool] = lambda: False) -> None:
         """Ask the model and speak its reply sentence by sentence as it streams in, so the

@@ -45,6 +45,9 @@ def test_model_can_raise_never_lower():
     ("нет", Level.ASK, "no"),
     ("стоп", Level.WINDOW, "no"),
     ("да", Level.CODE_WORD, "other"),          # a plain yes is not enough at level 3
+    ("Отправить.", Level.ASK, "yes"),
+    ("Утверждаю.", Level.CODE_WORD, "yes"),      # «подтверждаю» as recognition wrote it
+    ("отправить", Level.CODE_WORD, "other"),
     ("подтверждаю", Level.CODE_WORD, "yes"),
     ("Подтверждаю!", Level.CODE_WORD, "yes"),
     ("нет, не подтверждаю", Level.CODE_WORD, "no"),

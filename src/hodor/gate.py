@@ -64,7 +64,10 @@ _SAFE = [r"продолж", r"продум", r"продукт", r"проду", r
 _RISKY_RE = re.compile(r"(?<![\w-])(" + "|".join(_RISKY) + r")", re.IGNORECASE)
 _SAFE_RE = re.compile(r"(?<![\w-])(" + "|".join(_SAFE) + r")", re.IGNORECASE)
 
-_YES = {"да", "ага", "угу", "давай", "отправляй", "отправь", "жми", "yes", "yep", "go", "ок", "окей", "ok"}
+_YES = {"да", "ага", "угу", "давай", "отправляй", "отправь", "отправить", "шли", "жми", "верно", "правильно",
+        "конечно", "подтверждаю", "утверждаю", "yes", "yep", "go", "ок", "окей", "ok"}
+# The code word as recognition may write it: «подтверждаю» came through as «утверждаю».
+_CODE_WORDS = {CODE_WORD, "утверждаю"}
 _NO = {"нет", "стоп", "стой", "отмена", "отмени", "не", "не надо", "погоди", "подожди",
        "no", "stop", "cancel", "wait"}
 
@@ -124,7 +127,7 @@ def answer(text: str, level: Level) -> str:
     if any(w in _NO for w in words) or t in _NO:
         return "no"
     if level >= Level.CODE_WORD:
-        return "yes" if CODE_WORD in words and len(words) <= 4 else "other"
+        return "yes" if _CODE_WORDS & set(words) and len(words) <= 4 else "other"
     if len(words) <= 3 and any(w in _YES for w in words):
         return "yes"
     return "other"

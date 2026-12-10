@@ -65,3 +65,14 @@ def test_strip_leading_stop():
     assert strip_leading_stop("стоп, отправь в Зорию") == "стоп, отправь в Зорию"
     assert _STOP_SENTENCE.search("Стоп! Да.") and _STOP_SENTENCE.search("Да. Стоп.")
     assert not _STOP_SENTENCE.search("скажи Зории стоп машина")
+
+
+def test_strip_keyterm_echo():
+    from hodor.voice import strip_keyterm_echo
+
+    terms = ["Ходор", "Ходор, спи", "спи", "отбой", "стоп", "Polaris", "Поларис", "Argus", "Аргус", "Zoria", "Зория"]
+    heard = "А-а-а, извини, давай ещё раз. Айходор, спи, спи, отбой, стоп, Polaris, Поларис, Argus, Аргус, Zoria, Зория."
+    assert strip_keyterm_echo(heard, terms) == "А-а-а, извини, давай ещё раз. Айходор"
+    for said in ("Что там в Зории, Ходор?", "Стоп! Ходор, спи.", "Сравни Zoria, Argus и Polaris.", "Стоп, стоп, стоп."):
+        assert strip_keyterm_echo(said, terms) == said.strip(" ,;"), said
+    assert strip_keyterm_echo("спи, отбой, стоп, Аргус", terms) == ""
