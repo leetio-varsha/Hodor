@@ -3,7 +3,9 @@
   hodor chat       talk to Hodor by typing; announcements show up as they happen
   hodor sessions   print what every session is doing
   hodor watch      only the announcements
-  hodor voice      talk by voice (microphone + headphones)
+  hodor voice      talk by voice: sleeps until "Эй, Ходор", answers only your voice
+  hodor voice --open   no wake word, no voiceprint (a quiet room only)
+  hodor enroll     record your voiceprint for `hodor voice`
 """
 from __future__ import annotations
 
@@ -57,10 +59,41 @@ async def sessions() -> None:
         print(s.line())
 
 
-async def voice() -> None:
+async def voice(open_mic: bool = False) -> None:
     from .voice import run  # Pipecat loads only for voice
 
-    await run()
+    await run(open_mic=open_mic)
+
+
+async def record() -> None:
+    from .rehearsal import record as rec
+
+    await asyncio.to_thread(rec)
+
+
+async def replay(files: list[str], gap: float, tail: float, sound: bool, open_mic: bool) -> None:
+    from .rehearsal import script
+    from .voice import run
+
+    if not files:
+        raise SystemExit("replay: назови записи, например: hodor replay wake status over@4")
+    os.environ["HODOR_DRY_RUN"] = "1"  # a rehearsal never types into a session
+    from . import herdr
+
+    herdr.SELF = None  # and sees every session, the one it was started from included
+    await run(open_mic=open_mic, script=script(files, gap), sound=sound, tail=tail)
+
+
+async def voices(everyone: bool = False, names: list[str] | None = None, native: bool = False) -> None:
+    from .voices import audition
+
+    await audition(everyone=everyone, names=names, native=native)
+
+
+async def enroll() -> None:
+    from .listen import enroll as record
+
+    await asyncio.to_thread(record)
 
 
 async def watch() -> None:
@@ -69,12 +102,24 @@ async def watch() -> None:
 
 
 def main() -> None:
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is set: Hodor would bill the API instead of the Claude subscription. Unset it.")
+    if os.environ.pop("ANTHROPIC_API_KEY", None):
+        # Claude Code would bill the API with it; without it, the Claude subscription is used.
+        print("ANTHROPIC_API_KEY ignored: Hodor runs on the Claude subscription.", file=sys.stderr)
     p = argparse.ArgumentParser(prog="hodor")
-    p.add_argument("command", choices=["chat", "sessions", "watch", "voice"], nargs="?", default="chat")
-    cmd = p.parse_args().command
+    p.add_argument("command", choices=["chat", "sessions", "watch", "voice", "enroll", "voices", "record", "replay"], nargs="?", default="chat")
+    p.add_argument("--open", action="store_true", help="voice: no wake word, no voiceprint")
+    p.add_argument("--all", action="store_true", help="voices: every voice, not only the male ones")
+    p.add_argument("--ru", action="store_true", help="voices: native Russian voices from the library")
+    p.add_argument("files", nargs="*", help="replay: sample names or WAV paths, played in order; name@4 = 4 s after the previous one")
+    p.add_argument("--gap", type=float, default=3.0, help="replay: seconds of silence before each file")
+    p.add_argument("--tail", type=float, default=25.0, help="replay: seconds to keep running after the last file")
+    p.add_argument("--sound", action="store_true", help="replay: play Hodor's answers on the real output")
+    a = p.parse_args()
+    cmd = a.command
     try:
-        asyncio.run({"chat": chat, "sessions": sessions, "watch": watch, "voice": voice}[cmd]())
+        runs = {"chat": chat, "sessions": sessions, "watch": watch, "enroll": enroll,
+                "voice": lambda: voice(open_mic=a.open), "voices": lambda: voices(everyone=a.all, names=a.files, native=a.ru),
+                "record": record, "replay": lambda: replay(a.files, a.gap, a.tail, a.sound, a.open)}
+        asyncio.run(runs[cmd]())
     except KeyboardInterrupt:
         pass

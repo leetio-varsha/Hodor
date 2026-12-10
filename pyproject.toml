@@ -8,8 +8,10 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=1",
     "claude-agent-sdk>=0.2.190",
     "pipecat-ai[elevenlabs,local,local-smart-turn-v3,silero]>=1.18.0",
+    "sherpa-onnx>=2.0.4",
 ]
 
 [build-system]
@@ -19,6 +21,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "sentencepiece>=0.2.3",
 ]
 
 [project.scripts]

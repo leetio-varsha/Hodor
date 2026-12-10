@@ -25,6 +25,7 @@ class Session:
     cwd: str | None
     space_id: str | None
     tab_id: str | None
+    pid: int | None = None  # the foreground process (the agent), when hc reports it
 
     @property
     def space(self) -> str:
@@ -78,6 +79,7 @@ def _session(d: dict) -> Session:
         cwd=d.get("cwd"),
         space_id=labels.get("herdr.space"),
         tab_id=labels.get("herdr.tab"),
+        pid=fg.get("pid"),
     )
 
 
@@ -106,22 +108,37 @@ async def read(address: str, lines: int = 60) -> str:
     return await _run("hc", "read", address, "--lines", str(max(5, min(lines, 400))))
 
 
+def _dry(what: str) -> bool:
+    """In a rehearsal (HODOR_DRY_RUN) nothing reaches a session or the Herdr window: the
+    recordings talk to the real model about the real sessions, and it may decide to act."""
+    if not os.environ.get("HODOR_DRY_RUN"):
+        return False
+    print(f"[dry run] {what}", flush=True)
+    return True
+
+
 async def send(address: str, text: str, *, force: bool = False) -> str:
     """Paste `text` into the terminal and press Enter. Only the gate calls this."""
     if address == SELF:
         raise HerdrError("that is Hodor's own terminal")
+    if _dry(f"would send to {address}: {text!r}"):
+        return "{}"
     argv = ["hc", "send", "--json"] + (["--force"] if force else []) + [address, text]
     return await _run(*argv)
 
 
 async def show(address: str) -> None:
     """Bring the terminal's space, tab and pane to the front in Herdr."""
+    if _dry(f"would show {address}"):
+        return
     await _run("herdr-app", "do", "pane.focus", "--terminal", address)
 
 
 async def open_session(*, space_id: str | None, name: str | None, folder: str | None,
                        argv: list[str] | None, task: str | None) -> str:
     """A new tab, optionally running an agent with a first message."""
+    if _dry(f"would open a tab (space {space_id}, task {task!r})"):
+        return "{}"
     cmd = ["herdr-app", "do", "tab.new", "--focus", "false"]
     if space_id:
         cmd += ["--space", space_id]

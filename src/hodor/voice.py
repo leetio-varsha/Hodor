@@ -6,17 +6,31 @@
              -> ElevenLabs Flash (text to speech) -> headphones
 
 Barge-in: when Yuri starts talking, whatever Hodor is saying stops.
-A session ends after HODOR_IDLE seconds without speech (default 300), or when Yuri says
-"Ходор, спи" / "пока". The wake word comes later; until then a session is started by hand.
+
+Hodor sleeps until "Эй, Ходор" in Yuri's voice and answers only Yuri's voice (listen.py);
+asleep, no audio leaves the Mac. `hodor voice --open` skips both (a quiet room only).
+"Ходор, спи" puts him back to sleep.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 import re
+import time
+from collections import deque
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import EndFrame, Frame, LLMContextFrame, TTSSpeakFrame
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.frames.frames import (
+    Frame,
+    InputAudioRawFrame,
+    InterruptionWorkerFrame,
+    LLMContextFrame,
+    TTSSpeakFrame,
+    TTSStoppedFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -29,80 +43,627 @@ from pipecat.services.elevenlabs.stt import ElevenLabsRealtimeSTTService
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy, VADUserTurnStartStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
-from . import secrets
+from . import herdr, secrets
 from .announcer import Announcer
+from .callstate import POLL_SECONDS, CallState
 from .core import Hodor
+from .fade import QUICK, Fader
+from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 
 # Brian: deep, calm, multilingual. Any premade voice id works (HODOR_VOICE).
-VOICE = os.environ.get("HODOR_VOICE", "nPczCjzI2devNBz1zQrb")
+# George (ElevenLabs premade); the owner picked it by ear on 2026-12-10. `hodor voices` auditions.
+VOICE = os.environ.get("HODOR_VOICE", "JBFqnCBsd6RMkjVDRZzb")
 TTS_MODEL = os.environ.get("HODOR_TTS_MODEL", "eleven_flash_v2_5")
-IDLE = float(os.environ.get("HODOR_IDLE", "300"))
-_BYE = re.compile(r"^(ходор[,\s]+)?(спи|пока|отбой|хватит|выключайся)\W*$", re.IGNORECASE)
+# A short reply this soon after a turn verified as Yuri counts as "probably Yuri".
+TRUST_SECONDS = 30.0
+# Fillers before the phrase are common in speech: «Э-э-э, Ходор, спи».
+_BYE = re.compile(
+    r"^(?:(?:э+(?:-э+)*|эм+|ну|так|ладно|ок(?:ей)?)[\s,.!-]*)*"
+    r"(?:ходор[,\s]+)?(спи|пока|отбой|выключайся)\W*$",
+    re.IGNORECASE,
+)
+# Stop talking and drop what is in flight; handled here, before the model, from any voice
+# that is not clearly someone else (stopping is the safe direction).
+_STOP = re.compile(
+    r"^(?:(?:э+(?:-э+)*|эм+|ну|так|ладно|ок(?:ей)?)[\s,.!-]*)*"
+    r"(?:ходор[,\s]+)?(стоп|стой|хватит|тихо|замолчи|помолчи|достаточно)\W*$",
+    re.IGNORECASE,
+)
+# «Подожди»: stop talking and wait for what comes next, without asking the model.
+_WAIT = re.compile(
+    r"^(?:(?:э+(?:-э+)*|эм+|ну|так|ладно|ок(?:ей)?)[\s,.!-]*)*"
+    r"(?:ходор[,\s]+)?(подожди|погоди|постой|секунду|секундочку|минутку|минуту)\W*$",
+    re.IGNORECASE,
+)
+_SENTENCES = re.compile(r"[^.!?…]+")
+
+
+def command_of(text: str) -> str | None:
+    """"bye", "stop" or "wait" when the whole phrase is such commands, sentence by sentence
+    («Стоп! Ходор, спи.» is one turn to recognition); None when it holds anything else."""
+    found = set()
+    for sentence in _SENTENCES.findall(text):
+        sentence = sentence.strip(" ,;:-—")
+        if not sentence or not words_besides_name(sentence):
+            continue  # the name alone
+        for name, pattern in (("bye", _BYE), ("stop", _STOP), ("wait", _WAIT)):
+            if pattern.match(sentence):
+                found.add(name)
+                break
+        else:
+            return None
+    return next((name for name in ("bye", "stop", "wait") if name in found), None)
+
+
+_STOP_SENTENCE = re.compile(r"(?:^|[.!?…]\s*)(?:ходор[,\s]+)?(?:стоп|стой|хватит|замолчи)\s*[.!?…]", re.IGNORECASE)
+
+
+def strip_leading_stop(text: str) -> str:
+    """The phrase without the stop sentences it begins with, when something follows them."""
+    rest = text.strip()
+    while True:
+        m = re.match(r"[^.!?…]+[.!?…]+\s*", rest)
+        if not m or not _STOP.match(m.group().strip()) or not rest[m.end():].strip():
+            return rest
+        rest = rest[m.end():]
+
+
+_TRANSLIT = [
+    ("sch", "ш"), ("sh", "ш"), ("ch", "ч"), ("zh", "ж"), ("kh", "х"), ("ph", "ф"), ("th", "т"), ("ck", "к"),
+    ("ee", "и"), ("ea", "и"), ("oo", "у"), ("ia", "ия"), ("ya", "я"), ("yu", "ю"), ("qu", "кв"),
+    ("a", "а"), ("b", "б"), ("c", "к"), ("d", "д"), ("e", "е"), ("f", "ф"), ("g", "г"), ("h", "х"), ("i", "и"),
+    ("j", "дж"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"), ("q", "к"), ("r", "р"),
+    ("s", "с"), ("t", "т"), ("u", "у"), ("v", "в"), ("w", "в"), ("x", "кс"), ("y", "и"), ("z", "з"),
+]
+
+
+def spoken_names(names: list[str], limit: int = 40) -> list[str]:
+    """Session names as recognition should expect to hear them: each Latin word as it is and
+    in a rough Russian spelling («Zoria» -> «Зория»). The owner says them in Russian, and
+    recognition wrote «в Зории» as «за ария»."""
+    out: list[str] = []
+    for name in names:
+        for word in re.findall(r"[A-Za-zА-Яа-яЁё]{3,}", name):
+            forms = [word]
+            if word.isascii():
+                rest, ru = word.lower(), ""
+                while rest:
+                    for src, dst in _TRANSLIT:
+                        if rest.startswith(src):
+                            ru, rest = ru + dst, rest[len(src):]
+                            break
+                forms.append(ru.capitalize())
+            out += [f for f in forms if f not in out]
+    return out[:limit]
+# ElevenLabs closes the connection above 5 open synthesis contexts, and each spoken phrase
+# is one context. Phrases wait in Hodor's own queue and at most this many are synthesizing.
+MAX_TTS_IN_FLIGHT = 2
+# A phrase whose end was never reported stops counting after this long.
+TTS_STUCK_SECONDS = 20.0
+# Speech rate used to guess how long queued speech plays (Russian TTS, letters a second).
+LETTERS_PER_SECOND = 14
+# After the name, «Да?» waits this long and is skipped when the owner keeps talking
+# (the command came in the same breath).
+GREET_DELAY = 0.6
+SPEECH_PEAK = 0.05  # microphone level (0..1) above which the owner is still speaking
+# Paused speech comes back by itself this long after the last voice in the microphone, when
+# the turn has not decided its fate yet: turn detection may hold a turn open for 20 s.
+RESUME_QUIET = 2.0
+# News that arrives mid-conversation waits for a pause this long after Hodor's speech ends
+# and the owner is quiet, then comes as one «кстати…».
+NEWS_PAUSE = 1.5
+# The conversation counts as ongoing this long after the owner last spoke.
+CONVERSATION_SECONDS = 20.0
+
+
+def news_phrase(items: list[str], after_call: bool = False) -> str:
+    """Several held announcements as one natural sentence."""
+    shown = items[:3]
+    body = " ".join(shown)
+    if len(items) > 3:
+        body += f" И ещё {len(items) - 3} по сессиям."
+    lead = "Пока ты был на звонке" if after_call else "Кстати, пока мы говорили"
+    return f"{lead}: {body}"
+
+
+def _device(kind: str, want: str | None) -> tuple[int | None, str]:
+    """The PyAudio device for input or output: by name (HODOR_IN / HODOR_OUT, any part of
+    it), else the system default as it is right now."""
+    import pyaudio
+
+    pa = pyaudio.PyAudio()
+    try:
+        key = "maxInputChannels" if kind == "in" else "maxOutputChannels"
+        devices = [pa.get_device_info_by_index(i) for i in range(pa.get_device_count())]
+        if want:
+            for d in devices:
+                if d[key] > 0 and want.lower() in d["name"].lower():
+                    return int(d["index"]), d["name"]
+            names = ", ".join(d["name"] for d in devices if d[key] > 0)
+            raise SystemExit(f"no {kind}put device like {want!r}; there are: {names}")
+        d = pa.get_default_input_device_info() if kind == "in" else pa.get_default_output_device_info()
+        return int(d["index"]), d["name"]
+    finally:
+        pa.terminate()
+
+
+class _Door(FrameProcessor):
+    """Before speech recognition: asleep, microphone audio stops here (Porcupine and Eagle
+    hear it locally); awake, it goes on."""
+
+    def __init__(self, ear: Ear | None, on_wake, on_stop, on_call=lambda: False):
+        super().__init__()
+        self.ear, self.on_wake, self.on_stop, self.on_call = ear, on_wake, on_stop, on_call
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InputAudioRawFrame) and self.on_call():
+            return  # a call is on: the microphone is the call's, Hodor hears nothing
+        if self.ear and isinstance(frame, InputAudioRawFrame):
+            event = self.ear.feed(frame.audio)
+            if event == "wake":
+                # What was said before the door opened goes to recognition first.
+                for chunk in self.ear.replay():
+                    await self.push_frame(
+                        InputAudioRawFrame(audio=chunk, sample_rate=SAMPLE_RATE, num_channels=1), direction
+                    )
+                await self.on_wake()
+            elif event == "stop":
+                await self.on_stop()
+            if not self.ear.awake:
+                return
+        await self.push_frame(frame, direction)
+
+
+class _CommitGuard(FrameProcessor):
+    """Between recognition and the turn aggregator. Recognition commits a phrase when the
+    voice detector says the voice stopped. After a wake the phrase's start is replayed in a
+    burst, so the detector reports the pause after «Эй, Ходор,» late, while the owner is
+    already saying the rest: the commit cut it mid-word («кто мен-») and the rest was lost.
+    A stop that arrives while the microphone is loud is stale and does not reach recognition;
+    the real one follows when the phrase ends."""
+
+    def __init__(self, ear: Ear | None):
+        super().__init__()
+        self.ear = ear
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if (self.ear and direction == FrameDirection.UPSTREAM and isinstance(frame, VADUserStoppedSpeakingFrame)
+                and self.ear.peak_since(time.monotonic() - 0.15) > SPEECH_PEAK):
+            if os.environ.get("HODOR_DEBUG"):
+                print("[stale voice stop, no commit]", flush=True)
+            return
+        await self.push_frame(frame, direction)
+
+
+class _Meter(FrameProcessor):
+    """After TTS: reports each phrase whose synthesis finished, so the next may start."""
+
+    def __init__(self, on_done):
+        super().__init__()
+        self.on_done = on_done
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        await self.push_frame(frame, direction)
+        if isinstance(frame, TTSStoppedFrame):
+            await self.on_done()
 
 
 class _Sink(FrameProcessor):
     """Stands where an LLM service would: Hodor answers through events, not frames, so
-    the aggregator's context frames stop here; everything else passes on."""
+    the aggregator's context frames stop here; everything else passes on. It also reports
+    a voice in the microphone starting and stopping (the aggregator's voice detector)."""
+
+    def __init__(self, on_voice=None):
+        super().__init__()
+        self.on_voice = on_voice
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMContextFrame):
             return
+        if self.on_voice and isinstance(frame, (VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame)):
+            self.on_voice(isinstance(frame, VADUserStartedSpeakingFrame))
         await self.push_frame(frame, direction)
 
 
-async def run() -> None:
+async def run(
+    open_mic: bool = False,
+    script: list[tuple[float, bytes]] | None = None,
+    sound: bool = False,
+    tail: float = 25.0,
+) -> None:
+    """The live voice loop; with `script`, a rehearsal: those recordings play as the
+    microphone (see rehearsal.py), the run ends `tail` seconds after the last one, and
+    the announcer stays off so the log holds only the rehearsal."""
     key = secrets.get("ELEVENLABS_API_KEY")
+    ear = None if open_mic else Ear()
+    rehearsal = script is not None
 
-    transport = LocalAudioTransport(LocalAudioTransportParams(audio_in_enabled=True, audio_out_enabled=True))
+    in_idx, in_name = (None, "запись") if rehearsal else _device("in", os.environ.get("HODOR_IN"))
+    out_idx, out_name = (None, "без звука") if rehearsal and not sound else _device("out", os.environ.get("HODOR_OUT"))
+    print(f"[audio] микрофон: {in_name}; звук: {out_name}", flush=True)
+    if "speaker" in out_name.lower() or "динамик" in out_name.lower():
+        print("[audio] звук идёт в динамики: микрофон будет слышать Ходора. Лучше наушники.", flush=True)
+    if rehearsal and not sound:
+        from .rehearsal import FileMic, SilentSpeaker
+
+        mic, speaker = FileMic(script), SilentSpeaker()
+    else:
+        transport = LocalAudioTransport(LocalAudioTransportParams(
+            audio_in_enabled=not rehearsal, audio_out_enabled=True, audio_in_sample_rate=SAMPLE_RATE,
+            input_device_index=in_idx, output_device_index=out_idx,
+            # A soft barge-in holds the device write while the owner talks (fade.MAX_PAUSE).
+            audio_out_write_timeout_secs=60.0))
+        speaker = transport.output()
+        if rehearsal:
+            from .rehearsal import FileMic
+
+            mic = FileMic(script)
+        else:
+            mic = transport.input()
+    fader = Fader()
+    fader.attach(speaker)
+    try:
+        session_names = spoken_names(sorted({s.space for s in await herdr.sessions() if s.space}))
+    except Exception:  # noqa: BLE001 — recognition works without the hints
+        session_names = []
     stt = ElevenLabsRealtimeSTTService(
-        api_key=key, settings=ElevenLabsRealtimeSTTService.Settings(language=Language.RU)
+        api_key=key, settings=ElevenLabsRealtimeSTTService.Settings(
+            language=Language.RU,
+            # Without these Scribe heard «Ходор, спи» as English "Hodder's P.".
+            keyterms=["Ходор", "Ходор, спи", "спи", "отбой", "стоп", *session_names],
+        )
     )
     tts = ElevenLabsTTSService(
         api_key=key,
         settings=ElevenLabsTTSService.Settings(voice=VOICE, model=TTS_MODEL, language=Language.RU),
     )
     # Default turn strategies: VAD/transcription start the turn, Smart Turn v3 ends it.
-    user = LLMUserAggregator(LLMContext(), params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()))
+    # Pipecat's own barge-in cuts the audio mid-word; interruptions are off and Hodor fades,
+    # pauses and decides himself (see fade.py and _turn below).
+    user = LLMUserAggregator(LLMContext(), params=LLMUserAggregatorParams(
+        # The default min_volume (0.6) is deaf to the owner's short quiet words: «стоп» and
+        # «да» from his samples raised no voice event at all, so «стоп» over an answer waited
+        # 8 s for the next phrase. At 0.35 both are caught and keyboard noise still is not.
+        vad_analyzer=SileroVADAnalyzer(params=VADParams(min_volume=0.35)),
+        # A turn that opened on a transcript with no voice ends by this timeout alone.
+        user_turn_stop_timeout=3.0,
+        user_turn_strategies=UserTurnStrategies(start=[
+            VADUserTurnStartStrategy(enable_interruptions=False),
+            TranscriptionUserTurnStartStrategy(enable_interruptions=False),
+        ]),
+    ))
 
-    pipeline = Pipeline([transport.input(), stt, user, _Sink(), tts, transport.output()])
-    worker = PipelineWorker(pipeline, idle_timeout_secs=IDLE)
+    async def on_wake():
+        print(f"[wake, voice {ear.last_wake_score:.2f}]" if ear and ear.last_wake_score is not None else "[wake]", flush=True)
+        if words_besides_name(ear.wake_heard):
+            print(f"[wake with a command] {ear.wake_heard}", flush=True)
+            return  # «прочитай ответ, Ходор»: the phrase is the command, no «Да?»
+
+        async def greet():
+            await asyncio.sleep(GREET_DELAY)
+            still_talking = ear.peak_since(time.monotonic() - 0.35) > SPEECH_PEAK
+            answering = turn["task"] is not None and not turn["task"].done()
+            if not (still_talking or answering):
+                await say("Да?")
+
+        asyncio.create_task(greet())
+
+    async def on_stop_word():
+        """«Стоп» heard by the local recognizer, well before the cloud's transcript of it:
+        asleep it stops an announcement, awake the answer in flight."""
+        if fader.playing or speech_q or flight["n"] or (turn["task"] and not turn["task"].done()):
+            print("[stop, heard locally]", flush=True)
+            await drop_turn()
+            turn["text"] = ""
+        if hodor.pending:  # as the cloud's «стоп» does: an action waiting for a «да» is off
+            await hodor.hear("стоп", voice=Voice.SHORT.value)
+
+    door = _Door(ear, on_wake, on_stop_word, on_call=lambda: quiet["on"])
+    async def on_phrase_done():
+        flight["n"] = max(0, flight["n"] - 1)
+        await pump()
+
+    pipeline = Pipeline([
+        mic, door, stt, _CommitGuard(ear), user, _Sink(lambda on: on_voice(on)), tts, _Meter(on_phrase_done), speaker,
+    ])
+    # Asleep, no frames move and that is fine: no idle timeout, Ctrl+C or the Herdr toggle ends it.
+    worker = PipelineWorker(pipeline, idle_timeout_secs=None)
+
+    speech_until = [0.0]  # when the speech queued so far should finish playing (guess)
+
+    speech_q: deque[str] = deque()  # phrases waiting for a free synthesis slot
+    flight = {"n": 0, "last": 0.0}  # phrases being synthesized, and when the last one left
+
+    def owner_talking() -> bool:
+        """Someone is in the middle of a phrase right now, by the voice detector. The turn
+        flag is no guide: a turn may open on a stray transcript (keyboard noise) and stay
+        open for 20 s."""
+        return talk["voice"]
+
+    def on_voice(on: bool) -> None:
+        """A voice in the microphone started or stopped. Starting over Hodor's speech, it
+        fades him out and holds; whose voice it was, and so whether the speech is dropped
+        or resumed, is known when the phrase ends (_turn) or by silence (pump_watch)."""
+        talk["voice"], talk["voice_at"] = on, time.monotonic()
+        if on and fader.playing and fader.target != 0.0:
+            print("[duck]", flush=True)
+            talk["ducked"] = True
+            fader.duck()
+
+    async def pump() -> None:
+        """Hand queued phrases to TTS, never more than MAX_TTS_IN_FLIGHT at a time, and not
+        while the owner is still talking: an answer does not start over his words."""
+        if owner_talking() and not fader.playing:
+            return
+        if flight["n"] and time.monotonic() - flight["last"] > TTS_STUCK_SECONDS:
+            flight["n"] = 0
+        if speech_q and not tts.is_usable:
+            # Pipecat writes the service off after 3 silent phrases and it stays mute
+            # until told otherwise; the connection itself reconnects on its own.
+            print("[tts] озвучка была отключена после сбоя, включаю снова", flush=True)
+            await tts.set_usable(True)
+        while speech_q and flight["n"] < MAX_TTS_IN_FLIGHT:
+            flight["n"] += 1
+            flight["last"] = time.monotonic()
+            await worker.queue_frame(TTSSpeakFrame(speech_q.popleft()))
+
+    def drop_speech() -> None:
+        speech_q.clear()
+        flight["n"] = 0
+        speech_until[0] = 0.0
+
+    async def pump_watch() -> None:
+        """Unsticks the queue if a phrase's end never arrives."""
+        while True:
+            await asyncio.sleep(0.3)
+            if speech_q:
+                await pump()
+            if fader.stuck:
+                print("[pause too long, dropping the speech]", flush=True)
+                await hush()
+            elif talk["ducked"] and not talk["voice"] and time.monotonic() - talk["voice_at"] > RESUME_QUIET:
+                print("[nobody went on]", flush=True)
+                let_go()
+
+    async def announce(text: str) -> None:
+        """Speak without touching the awake state (the announcer talks to a sleeping Hodor)."""
+        if quiet["on"]:
+            hold(text, "call")  # nothing is said into a call; it is told afterwards
+            return
+        print(f"Ходор: {text}", flush=True)
+        now = time.monotonic()
+        speech_until[0] = max(now, speech_until[0]) + len(text) / LETTERS_PER_SECOND
+        speech_q.append(text)
+        await pump()
+
+    turn = {"task": None, "text": "", "spoke": False}
+    # A Tiho call: Hodor says nothing and hears nothing until it ends (callstate.py).
+    calls = CallState()
+    quiet = {"on": False, "was_awake": False, "held": False}
+    talk = {"user_speaking": False, "last_user": 0.0, "turn_from": 0.0, "voice": False, "voice_at": 0.0, "ducked": False}
+    held: list[str] = []
+    courier: list[asyncio.Task | None] = [None]
+
+    def in_conversation() -> bool:
+        now = time.monotonic()
+        return (
+            # (a turn that started and never stopped must not hold news forever)
+            talk["user_speaking"] and now - talk["last_user"] < 15
+            or (turn["task"] is not None and not turn["task"].done())
+            or now - talk["last_user"] < CONVERSATION_SECONDS and now < speech_until[0] + NEWS_PAUSE
+        )
+
+    async def deliver_held() -> None:
+        """Wait for a natural pause in the conversation, then say what happened meanwhile."""
+        while held:
+            await asyncio.sleep(0.3)
+            if quiet["on"] or in_conversation():
+                continue
+            items = list(dict.fromkeys(held))
+            held.clear()
+            after_call, quiet["held"] = quiet["held"], False
+            await announce(news_phrase(items, after_call))
+
+    def hold(text: str, why: str) -> None:
+        print(f"[held, {why}] {text}", flush=True)
+        held.append(text)
+        if why == "call":
+            quiet["held"] = True
+        if courier[0] is None or courier[0].done():
+            courier[0] = asyncio.create_task(deliver_held())
+
+    async def news(text: str) -> None:
+        """From the announcer: said at once when no one is talking, else held for a pause."""
+        if quiet["on"] or not in_conversation():
+            await announce(text)  # (on a call, announce holds it)
+            return
+        hold(text, "talking")
+
+    async def call_watch() -> None:
+        """Go quiet when Tiho reports a call, and come back as he was when it ends."""
+        while True:
+            await asyncio.sleep(POLL_SECONDS)
+            on = await asyncio.to_thread(calls.quiet)
+            if on and not quiet["on"]:
+                print("[call] звонок: молчу и не слушаю", flush=True)
+                quiet["was_awake"] = bool(ear and ear.awake)
+                quiet["on"] = True
+                await drop_turn()  # the answer in flight and whatever is being said
+            elif not on and quiet["on"]:
+                print("[call] звонок закончился: возвращаюсь", flush=True)
+                quiet["on"] = False
+                if ear:
+                    ear.keep_awake() if quiet["was_awake"] else ear.sleep()
 
     async def say(text: str) -> None:
-        print(f"Ходор: {text}", flush=True)
-        await worker.queue_frame(TTSSpeakFrame(text))
+        """Hodor answering: he stays awake until a while after his speech has played, so a
+        «стоп» during a long answer still reaches him."""
+        turn["spoke"] = True
+        await announce(text)
+        if ear and ear.awake:
+            ear.keep_awake(extra=speech_until[0] - time.monotonic())
+
+    async def hush() -> None:
+        """Drop the speech: a quick fade, then everything playing and queued goes."""
+        talk["ducked"] = False
+        drop_speech()
+        if fader.playing and not fader.paused:
+            fader.duck(QUICK)
+            await asyncio.sleep(QUICK + 0.05)
+        # The worker turns this into an InterruptionFrame at the head of the pipeline;
+        # safe to send from any task.
+        await worker.queue_frame(InterruptionWorkerFrame(), FrameDirection.UPSTREAM)
+        await asyncio.sleep(0.1)  # the output queue empties before the volume comes back
+        fader.reset()
+
+    def let_go() -> None:
+        """The owner was not talking to Hodor after all: carry on where the speech paused."""
+        if talk["ducked"]:
+            talk["ducked"] = False
+            print("[resume]", flush=True)
+            fader.resume()
+
+    async def drop_turn() -> None:
+        """Cancel the answer in flight: its model call, and its speech."""
+        task = turn["task"]
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await hodor.interrupt()
+        await hush()
 
     hodor = Hodor(say)
-    lock = asyncio.Lock()  # one utterance at a time, in order
 
-    async def handle(text: str) -> None:
-        async with lock:
-            print(f"Ты: {text}", flush=True)
-            if _BYE.match(text.strip()):
-                await say("Сплю.")
-                await worker.queue_frame(EndFrame())
-                return
-            try:
-                await hodor.hear(text)
-            except Exception as e:  # keep the session alive on one bad turn
-                print(f"[error] {e!r}", flush=True)
-                await say("Что-то сломалось, повтори.")
+    async def handle(text: str, voice: Voice) -> None:
+        print(f"Ты ({voice.value}): {text}", flush=True)
+        if command_of(text) == "bye":
+            await say("Сплю.")
+            if ear:
+                ear.sleep()
+            return
+        try:
+            await hodor.hear(text, voice=voice.value)
+            if ear:
+                ear.keep_awake()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # keep the session alive on one bad turn
+            print(f"[error] {e!r}", flush=True)
+            await say("Что-то сломалось, повтори.")
+
+    async def start_turn(text: str, voice: Voice) -> None:
+        busy = turn["task"] is not None and not turn["task"].done()
+        # The owner spoke: the answer in flight is stale and the speech left of it goes.
+        # If that answer had not started speaking, the two phrases are one thought split
+        # by turn detection.
+        merge = busy and not turn["spoke"]
+        await drop_turn()
+        command = command_of(text)
+        if command is None and _STOP_SENTENCE.search(text):
+            if hodor.pending:
+                command = "stop"  # «Стоп. …» with an action waiting: cancel, whatever follows
+            else:
+                # A lone «стоп» already acted on locally sticks to the next phrase in the
+                # cloud's transcript («Стоп! Что там с Зорией?»): the question is what is left.
+                text = strip_leading_stop(text)
+        if command == "stop":
+            print(f"[stop] {text}", flush=True)
+            turn["text"] = ""
+            if hodor.pending:  # «стоп» also cancels an action waiting for confirmation
+                await hodor.hear("стоп", voice=Voice.SHORT.value)
+            return
+        if command == "wait":
+            print(f"[wait] {text}", flush=True)  # quiet now; what follows is a new phrase
+            turn["text"] = ""
+            if ear:
+                ear.keep_awake()
+            return
+        if merge:
+            text = f"{turn['text']} {text}"
+            print(f"[merged] {text}", flush=True)
+        turn.update(text=text, spoke=False)
+        turn["task"] = asyncio.create_task(handle(text, voice))
+
+    last_yuri = [0.0]
+
+    @user.event_handler("on_user_turn_started")
+    async def _turn_started(*_args):
+        if not talk["user_speaking"]:
+            talk["turn_from"] = time.monotonic()
+        talk["user_speaking"] = True
+        talk["last_user"] = time.monotonic()
 
     @user.event_handler("on_user_turn_stopped")
     async def _turn(_agg, _strategy, message):
-        if message and message.content and message.content.strip():
-            asyncio.create_task(handle(message.content))
+        talk["user_speaking"] = False
+        talk["last_user"] = time.monotonic()
+        if not (message and message.content and message.content.strip()):
+            let_go()  # a noise, not words
+            return
+        text = message.content.strip()
+        command = command_of(text) is not None
+        if ear and not command and not words_besides_name(text):
+            # The wake phrase replayed to recognition, or the name said over Hodor's speech:
+            # the owner is about to go on, so paused speech stays paused (pump_watch resumes
+            # it if nothing follows).
+            print(f"[just the name] {text}", flush=True)
+            return
+        voice = Voice.YURI
+        if ear:
+            # The turn's audio: estimated from the transcript (~12 letters a second) plus the
+            # time recognition and turn detection take; the turn-start event comes too late.
+            # Turn detection may also end the turn seconds after the last word, and a phrase
+            # that began with the name was partly said before the door opened: the window
+            # reaches back to whichever start is earliest.
+            now = time.monotonic()
+            since = min(now - (len(text) / 12 + 1.5), talk["turn_from"] - 1.0)
+            if now - ear.wake_from < 10:
+                since = min(since, ear.wake_from)
+            score = ear.score(since=since)
+            voice = verdict(score)
+            if voice is Voice.YURI:
+                last_yuri[0] = now
+            elif voice is Voice.SHORT and now - last_yuri[0] < TRUST_SECONDS:
+                voice = Voice.UNSURE  # a short reply right after a verified turn
+            if voice is Voice.OTHER:
+                print(f"[ignored, not Yuri: {score:.2f}] {text}", flush=True)
+                let_go()
+                return
+            if voice is Voice.SHORT and not command and not hodor.pending:
+                print(f"[ignored, too short to verify] {text}", flush=True)
+                let_go()
+                return
+            print(f"[voice {'-' if score is None else f'{score:.2f}'} -> {voice.value}]", flush=True)
+        await start_turn(text, voice)
 
     @worker.event_handler("on_pipeline_started")
     async def _started(_w, _frame):
-        await say("Ходор слушает.")
+        print("Ходор спит. Разбудить: «Эй, Ходор»." if ear else "Ходор слушает всех (--open).", flush=True)
 
     await hodor.start()
-    watcher = asyncio.create_task(Announcer(say).run())
+    async def end_rehearsal() -> None:
+        await mic.done.wait()
+        await asyncio.sleep(tail)
+        print("[rehearsal over]", flush=True)
+        await worker.cancel()
+
+    watcher = asyncio.create_task(end_rehearsal() if rehearsal else Announcer(news).run())
+    pumper = asyncio.create_task(pump_watch())
+    caller = asyncio.create_task(call_watch())
     try:
         await WorkerRunner(handle_sigint=True).run(worker)
     finally:
         watcher.cancel()
+        pumper.cancel()
+        caller.cancel()
         await hodor.stop()
+        if ear:
+            ear.close()

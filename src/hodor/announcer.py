@@ -1,7 +1,9 @@
 """Hodor speaks first: when an agent finishes a turn or starts waiting for a person.
 
-Watches `hc events` and reports a session whose status turns `done` or `blocked`, using
-the agent's own status line. Hodor's own terminal and plain shells are ignored.
+Watches `hc events` and reports a session whose status turns `done` or `blocked`: only
+which session and what happened, never the agent's status line (it can hold a whole shell
+command). Details are for the owner to ask. Hodor's own terminal and plain shells are
+ignored.
 """
 from __future__ import annotations
 
@@ -17,14 +19,20 @@ SETTLE = 2.0
 QUIET = 60.0
 
 
+# Status lines of an agent stopped on a tool permission prompt.
+_APPROVAL = ("approve", "permission", "allow", "разреш", "подтверд")
+
+
 def phrase(s: herdr.Session) -> str | None:
-    msg = (s.msg or s.title or "").strip()
+    msg = (s.msg or "").strip().lower()
     if s.state == "blocked":
-        return f"{s.space} ждёт тебя" + (f": {msg}" if msg else ".")
+        if msg.startswith(_APPROVAL):
+            return f"{s.space} ждёт подтверждения."
+        return f"{s.space} ждёт тебя."
     if s.state == "done":
-        return f"{s.space} закончил" + (f": {msg}" if msg else ".")
+        return f"{s.space}: готово."
     if s.state == "error":
-        return f"{s.space}: ошибка" + (f", {msg}" if msg else ".")
+        return f"{s.space}: ошибка."
     return None
 
 
