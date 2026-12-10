@@ -89,3 +89,13 @@ def test_yes_during_the_window_sends_now():
         h, said, sent = setup(Level.WINDOW)
         run(h.hear("да", voice=voice))
         assert sent == [1] and h.pending is None
+
+
+def test_gate_state_is_told_to_the_model():
+    h, said, sent = setup(Level.ASK)
+    assert "ждёт: «продолжай» в Zoria (ждёт «да» или «нет»)" == h._gate_state()
+    run(h.hear("да", voice="short"))
+    assert h._gate_state() == "ничего не ждёт; последнее: отправлено: «продолжай» в Zoria"
+    h, said, sent = setup(Level.CODE_WORD)
+    run(h.hear("нет", voice="short"))
+    assert "отменено владельцем" in h._gate_state() and sent == []

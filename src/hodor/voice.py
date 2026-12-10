@@ -112,6 +112,31 @@ def strip_leading_stop(text: str) -> str:
         rest = rest[m.end():]
 
 
+def strip_keyterm_echo(text: str, terms: list[str], run: int = 4) -> str:
+    """Recognition at times writes its own hint list into the transcript («…спи, отбой, стоп,
+    Polaris, Поларис, Argus, Аргус…»). A run of `run` or more hints in a row is that echo,
+    not speech, and goes."""
+    known = {w.lower() for t in terms for w in re.split(r"[,\s]+", t) if w}
+    parts = re.split(r"([,.!?…;]+\s*)", text)
+    items = parts[0::2]
+    is_term = [i.strip(" «»\"").lower() in known for i in items]
+    drop = [False] * len(items)
+    i = 0
+    while i < len(items):
+        if not is_term[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(items) and (is_term[j] or not items[j].strip()):
+            j += 1
+        if sum(is_term[i:j]) >= run:
+            drop[i:j] = [True] * (j - i)
+        i = j
+    kept = "".join(items[k] + (parts[2 * k + 1] if 2 * k + 1 < len(parts) else "")
+                   for k in range(len(items)) if not drop[k])
+    return kept.strip(" ,;")
+
+
 _TRANSLIT = [
     ("sch", "ш"), ("sh", "ш"), ("ch", "ч"), ("zh", "ж"), ("kh", "х"), ("ph", "ф"), ("th", "т"), ("ck", "к"),
     ("ee", "и"), ("ea", "и"), ("oo", "у"), ("ia", "ия"), ("ya", "я"), ("yu", "ю"), ("qu", "кв"),
@@ -314,11 +339,12 @@ async def run(
         session_names = spoken_names(sorted({s.space for s in await herdr.sessions() if s.space}))
     except Exception:  # noqa: BLE001 — recognition works without the hints
         session_names = []
+    # Without these Scribe heard «Ходор, спи» as English "Hodder's P." and «в Зории» as «за ария».
+    keyterms = ["Ходор", "Ходор, спи", "спи", "отбой", "стоп", *session_names]
     stt = ElevenLabsRealtimeSTTService(
         api_key=key, settings=ElevenLabsRealtimeSTTService.Settings(
             language=Language.RU,
-            # Without these Scribe heard «Ходор, спи» as English "Hodder's P.".
-            keyterms=["Ходор", "Ходор, спи", "спи", "отбой", "стоп", *session_names],
+            keyterms=keyterms,
         )
     )
     tts = ElevenLabsTTSService(
@@ -621,7 +647,10 @@ async def run(
         if not (message and message.content and message.content.strip()):
             let_go()  # a noise, not words
             return
-        text = message.content.strip()
+        text = strip_keyterm_echo(message.content.strip(), keyterms)
+        if not text:
+            let_go()
+            return
         command = command_of(text) is not None
         if ear and not command and not words_besides_name(text):
             # The wake phrase replayed to recognition, or the name said over Hodor's speech:
