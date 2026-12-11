@@ -302,5 +302,15 @@ def test_hodors_own_name_names_no_session():
     assert named("Напиши в сессию Ходор", ss).address == "t1"
     # its other words still name it
     assert named("Что там в голосовом ассистенте?", ss).address == "t1"
-    # and a phrase is not for Hodor just because a session carries his name
-    assert not focus.for_hodor("да там ходор опять молчит", ss, None)
+
+
+def test_a_request_by_its_own_words():
+    from hodor.focus import asks_hodor
+
+    f = Focus("t8", "Zoria")
+    assert asks_hodor("Скажи ей сделать короче", f)
+    assert asks_hodor("Ходор, ты тут?", None)
+    assert asks_hodor("Что она ответила?", None)
+    assert asks_hodor("А что там у неё?", f) and not asks_hodor("А что там у неё?", None)
+    assert not asks_hodor("Да там вчера по программе было несколько упражнений", f)
+    assert not asks_hodor("Какая сегодня погода?", None)
