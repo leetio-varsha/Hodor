@@ -68,3 +68,20 @@ def test_without_fillers():
     # words are left alone
     for said in ("напиши слово привет", "а что там с тестами?", "мама мыла раму", "э"):
         assert without_fillers(said) == said
+
+
+def test_a_letter_is_risky_only_when_sent():
+    from hodor.gate import Level, assess
+
+    def level(text):
+        return assess(text, target_state="idle")[0]
+
+    for drafted in ("напиши черновик письма Роману", "подготовь ответ на письмо Романа в две строки",
+                    "прочитай последнее письмо", "что там в почте", "сделай письмо короче", "почти готово, продолжай"):
+        assert level(drafted) == Level.WINDOW, drafted
+    for sent in ("отправь письмо Роману", "ответь на письмо Романа", "пошли это ему на почту", "перешли письмо Ольге",
+                 "send the email", "напиши черновик письма и отправь"):
+        assert level(sent) == Level.CODE_WORD, sent
+    # the other channels to people are untouched
+    for other in ("напиши ему в слак", "скажи в телеграме что готово"):
+        assert level(other) == Level.CODE_WORD, other

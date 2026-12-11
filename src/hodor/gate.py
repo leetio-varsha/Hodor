@@ -51,7 +51,7 @@ _RISKY = [
     r"secret", r"секрет", r"token", r"токен", r"парол", r"password", r"ключ",
     # people and the outside world
     r"slack", r"слак", r"jira", r"джир", r"telegram", r"телеграм", r"тг\b",
-    r"email", r"письм", r"почт", r"отправь (ему|ей|им|в канал|клиент)",
+    r"отправь (ему|ей|им|в канал|клиент)",
     r"напиши (ему|ей|им|в канал|клиент)", r"опубликуй", r"publish", r"запость", r"post\b",
     r"\bmr\b", r"\bpr\b", r"пулл?-?реквест", r"pull request", r"merge request",
     # money
@@ -59,10 +59,19 @@ _RISKY = [
     r"счёт", r"счет", r"billing", r"биллинг", r"budget", r"бюджет", r"деньг", r"money",
 ]
 # Words that start like a risky stem but are not risky.
-_SAFE = [r"продолж", r"продум", r"продукт", r"проду", r"тегир"]
+_SAFE = [r"продолж", r"продум", r"продукт", r"проду", r"тегир", r"почти"]
+# A letter is risky when it is being sent, not when it is drafted or read: «напиши
+# черновик письма» asked for the code word, and the owner drafts letters all day (his
+# decision, 2026-12-11). Without a sending verb these words leave the level alone; the
+# read-back and the window still stand between a misheard phrase and the session.
+_LETTER = [r"email", r"e-mail", r"письм", r"почт"]
+_SENDING = [r"отправ", r"отошл", r"вышл", r"разошл", r"перешл", r"пошл(?:и|ите|ю|[её]м|[её]шь)\b", r"шл(?:и|ите)\b",
+            r"ответь", r"отвеча", r"скинь", r"сбрось", r"send", r"forward", r"reply to", r"mail to"]
 
 _RISKY_RE = re.compile(r"(?<![\w-])(" + "|".join(_RISKY) + r")", re.IGNORECASE)
 _SAFE_RE = re.compile(r"(?<![\w-])(" + "|".join(_SAFE) + r")", re.IGNORECASE)
+_LETTER_RE = re.compile(r"(?<![\w-])(" + "|".join(_LETTER) + r")", re.IGNORECASE)
+_SENDING_RE = re.compile(r"(?<![\w-])(" + "|".join(_SENDING) + r")", re.IGNORECASE)
 
 _YES = {"да", "ага", "угу", "давай", "отправляй", "отправь", "отправить", "шли", "жми", "верно", "правильно",
         "конечно", "подтверждаю", "утверждаю", "yes", "yep", "go", "ок", "окей", "ok"}
@@ -93,6 +102,8 @@ def risky_words(text: str) -> list[str]:
         if _SAFE_RE.match(tail):
             continue
         found.append(m.group(0).lower())
+    if _SENDING_RE.search(text):
+        found += [m.group(0).lower() for m in _LETTER_RE.finditer(text) if not _SAFE_RE.match(text[m.start():])]
     return found
 
 
