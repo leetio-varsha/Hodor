@@ -1,9 +1,15 @@
-"""Speech made on this machine, without a paid service.
+"""Speech made on this machine, without a paid service and its monthly allowance.
 
-`HODOR_TTS=say` puts the macOS system voice where ElevenLabs stood. It costs nothing and
-has no monthly allowance; it sounds like a system voice. Each phrase is synthesized whole
-(about 0.1 s for each second of speech on an M4) and then played, so the first sound of a
-phrase comes a little later than from a streaming service.
+HODOR_TTS picks who speaks instead of ElevenLabs:
+
+- `silero`: Silero v5, made for Russian (voices eugene, aidar: male; baya, xenia,
+  kseniya: female). About 0.03 s a phrase on an M4 Max. CC BY-NC: not for a product.
+- `piper`: Piper voices (dmitri, denis, ruslan: male; irina: female). About 0.06 s.
+- `say`: the macOS system voice. About 0.7 s a phrase; the owner turned Milena down by ear.
+
+HODOR_LOCAL_VOICE names the voice. Each phrase is synthesized whole and then played.
+Silero and Piper read only Russian letters, so the text goes through `speakable` first.
+The model files live in HODOR_TTS_DIR (default ~/.local/share/hodor/tts).
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import wave
 from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
@@ -20,6 +27,13 @@ from pathlib import Path
 from pipecat.frames.frames import ErrorFrame, Frame
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
+
+from .speakable import speakable
+
+TTS_DIR = Path(os.environ.get("HODOR_TTS_DIR", Path.home() / ".local/share/hodor/tts"))
+LOCAL_VOICE = os.environ.get("HODOR_LOCAL_VOICE")
+SILERO_URL = "https://models.silero.ai/models/tts/ru/v5_ru.pt"
+PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU"
 
 SAY_VOICE = os.environ.get("HODOR_SAY_VOICE", "Milena")
 SAY_RATE = os.environ.get("HODOR_SAY_RATE")  # words a minute; the voice's own pace when unset
@@ -105,3 +119,104 @@ class SayTTSService(TTSService):
             yield ErrorFrame(error=f"say: {e}")
         finally:
             await self.stop_ttfb_metrics()
+
+
+class _WholePhraseTTS(TTSService):
+    """A voice that makes a phrase in one go: `_synth` (blocking, run in a thread) gives
+    16-bit mono PCM and its sample rate."""
+
+    Settings = TTSSettings
+
+    def __init__(self, *, voice: str, **kwargs):
+        super().__init__(push_start_frame=True, push_stop_frames=True,
+                         settings=TTSSettings(model=None, voice=voice, language=None), **kwargs)
+        self._lock = threading.Lock()  # two phrases may be in flight; the model makes one at a time
+
+    def _synth(self, text: str) -> tuple[bytes, int]:
+        raise NotImplementedError
+
+    def can_generate_metrics(self) -> bool:
+        return True
+
+    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        def make() -> tuple[bytes, int]:
+            with self._lock:
+                return self._synth(speakable(text))
+
+        try:
+            await self.start_tts_usage_metrics(text)
+            pcm, rate = await asyncio.to_thread(make)
+
+            async def chunks() -> AsyncIterator[bytes]:
+                step = rate * 2 // 5
+                for i in range(0, len(pcm), step):
+                    yield pcm[i:i + step]
+
+            async for frame in self._stream_audio_frames_from_iterator(chunks(), in_sample_rate=rate, context_id=context_id):
+                await self.stop_ttfb_metrics()
+                yield frame
+        except Exception as e:  # noqa: BLE001 — a phrase that failed is reported, the pipeline lives
+            yield ErrorFrame(error=f"{type(self).__name__}: {e}")
+        finally:
+            await self.stop_ttfb_metrics()
+
+
+class SileroTTSService(_WholePhraseTTS):
+    """Silero v5 Russian."""
+
+    VOICES = ("eugene", "aidar", "baya", "xenia", "kseniya")
+    RATE = 48000
+
+    def __init__(self, *, voice: str | None = None, **kwargs):
+        voice = voice or LOCAL_VOICE or "eugene"
+        if voice not in self.VOICES:
+            raise RuntimeError(f"у Silero нет голоса «{voice}»; есть: {', '.join(self.VOICES)}")
+        path = TTS_DIR / "silero" / "v5_ru.pt"
+        if not path.exists():
+            raise RuntimeError(f"нет модели Silero: положи {SILERO_URL} в {path}")
+        super().__init__(voice=voice, **kwargs)
+        import torch
+
+        torch.set_num_threads(4)
+        self._torch = torch
+        self._model = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
+        self._model.to(torch.device("cpu"))
+        self._speaker = voice
+        self._synth("Проверка.")  # the first phrase costs seconds; pay before the owner speaks
+
+    def _synth(self, text: str) -> tuple[bytes, int]:
+        if not re.search(r"[а-яё]", text, re.IGNORECASE):
+            return b"", self.RATE  # nothing it can say (it raises on a text without Russian letters)
+        audio = self._model.apply_tts(text=text, speaker=self._speaker, sample_rate=self.RATE)
+        return (audio * 32767).clamp(-32768, 32767).to(self._torch.int16).numpy().tobytes(), self.RATE
+
+
+class PiperLocalTTSService(_WholePhraseTTS):
+    """A Piper voice, run in this process."""
+
+    def __init__(self, *, voice: str | None = None, **kwargs):
+        voice = voice or LOCAL_VOICE or "dmitri"
+        path = TTS_DIR / "piper" / f"ru_RU-{voice}-medium.onnx"
+        if not path.exists() or not path.with_suffix(".onnx.json").exists():
+            have = ", ".join(sorted(p.name.split("-")[1] for p in (TTS_DIR / "piper").glob("ru_RU-*-medium.onnx"))) or "ни одного"
+            raise RuntimeError(f"нет голоса Piper «{voice}» в {path.parent} (есть: {have}); голоса: {PIPER_URL}")
+        super().__init__(voice=voice, **kwargs)
+        from piper import PiperVoice
+
+        self._piper = PiperVoice.load(str(path))
+
+    def _synth(self, text: str) -> tuple[bytes, int]:
+        return b"".join(c.audio_int16_bytes for c in self._piper.synthesize(text)), self._piper.config.sample_rate
+
+
+def local_voice(kind: str) -> tuple[TTSService, str]:
+    """The speech service for HODOR_TTS=`kind`, and its name for the log."""
+    if kind == "say":
+        return SayTTSService(), f"macOS {SAY_VOICE}"
+    if kind == "silero":
+        tts = SileroTTSService()
+        return tts, f"Silero {tts._speaker}"
+    if kind == "piper":
+        tts = PiperLocalTTSService()
+        return tts, f"Piper {tts._settings.voice}"
+    raise RuntimeError(f"HODOR_TTS={kind}: не знаю такого голоса; есть elevenlabs, silero, piper, say")

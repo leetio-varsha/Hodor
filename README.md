@@ -106,14 +106,25 @@ model has the figure too («сколько осталось озвучки?»).
 
 ## A local voice
 
-`HODOR_TTS=say` (in `~/.config/hodor/env`) makes Hodor speak with the macOS system voice
-instead of ElevenLabs: free, no allowance, made on this machine. `HODOR_SAY_VOICE` picks
-the voice (default `Milena`, the Russian voice every Mac has; better ones are downloaded
-in System Settings, Accessibility, Spoken Content, System Voice, Manage Voices) and
-`HODOR_SAY_RATE` its pace in words a minute. Each phrase is synthesized whole before it
-plays: about 0.6 s on an M4 Max whatever the length, so the first sound of an answer
-comes that much later. Recognition still goes through ElevenLabs. Remove the line to go
-back.
+ElevenLabs speech is paid and has a monthly allowance. `HODOR_TTS` in
+`~/.config/hodor/env` puts a voice made on this machine in its place, free:
+
+| `HODOR_TTS` | Voices (`HODOR_LOCAL_VOICE`) | A phrase takes | Notes |
+|---|---|---|---|
+| `silero` | eugene (default), aidar; baya, xenia, kseniya | 0.03 s | Silero v5, made for Russian; CC BY-NC |
+| `piper` | dmitri (default), denis, ruslan; irina | 0.06 s | slips on some words |
+| `say` | `HODOR_SAY_VOICE`, default Milena | 0.7 s | the macOS voice; turned down by ear |
+
+Times are for an M4 Max; each phrase is synthesized whole and then played. Silero and
+Piper read only Russian letters (Silero drops Latin words and digits without a sound),
+so their text goes through `speakable`: session names in Cyrillic, numbers in words, no
+quote marks. A name it spells badly gets a line in `speakable.SPOKEN`. The model files
+live in `~/.local/share/hodor/tts` (`silero/v5_ru.pt`, `piper/ru_RU-<voice>-medium.onnx`
+and its `.json`); a missing file is named at the start with where to get it. Recognition
+still goes through ElevenLabs. Remove the line to go back.
+
+How they were measured (speed, and words lost in a round trip through a local Whisper)
+and the samples to compare by ear: `~/Downloads/work/hodor/tts-bench`.
 
 ## Two front ends, one core
 
