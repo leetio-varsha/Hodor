@@ -57,7 +57,8 @@ from . import credits
 from .callstate import POLL_SECONDS, CallState
 from .core import Hodor
 from .fade import QUICK, Fader
-from .focus import for_hodor, spoken_names  # noqa: F401 — spoken_names: imported from here by the tests
+from .focus import for_hodor, going_on, spoken_names  # noqa: F401 — spoken_names: imported from here by the tests
+from .gate import Level, answer
 from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 
 # Brian: deep, calm, multilingual. Any premade voice id works (HODOR_VOICE).
@@ -525,16 +526,32 @@ async def run(
     talk = {"user_speaking": False, "last_user": 0.0, "turn_from": 0.0, "voice": False, "voice_at": 0.0, "ducked": False,
             "asked": False}
 
-    def addressed(text: str) -> bool:
+    def addressed(text: str, voice: Voice = Voice.YURI) -> bool:
         """Whether a phrase heard while awake is for Hodor. Right after the wake word, with
-        his name in it, or in answer to his question, it is. Later in the awake time the
-        owner may be talking to someone else: then it must read as a phrase for Hodor."""
+        his name in it, in answer to his question, or going on with what was just said, it
+        is. Later in the awake time the owner may be talking to someone else: then it must
+        read as a phrase for Hodor."""
         now = time.monotonic()
-        if not ear or hodor.pending or re.search(r"ходор", text, re.IGNORECASE):
+        if not ear or re.search(r"ходор", text, re.IGNORECASE):
+            return True
+        reads_as_his = lambda: for_hodor(text, hodor.sessions_seen or seen, hodor.current_focus())  # noqa: E731
+        sure = voice is Voice.YURI
+        p = hodor.pending
+        if p and not sure:
+            # An action waits for «да», and the voice may be someone else's (a video in the
+            # room scored 0.46 and twice cancelled the owner's send as «заговорил о
+            # другом»): from such a voice only an answer counts, or a phrase for Hodor.
+            return answer(text, p.level) != "other" or answer(text, Level.ASK) != "other" or reads_as_his()
+        if p:
             return True
         if now - ear.wake_from < FRESH_WAKE or (talk["asked"] and now < speech_until[0] + ANSWER_SECONDS):
             return True
-        return for_hodor(text, hodor.sessions_seen or seen, hodor.current_focus())
+        busy = turn["task"] is not None and not turn["task"].done()
+        if sure and going_on(min(now, talk["turn_from"]), busy=busy, last_phrase=last_phrase[0],
+                             speech_end=speech_until[0]):
+            return True
+        return reads_as_his()
+    last_phrase = [float("-inf")]  # when the owner's last phrase to Hodor was taken
     held: list[str] = []
     courier: list[asyncio.Task | None] = [None]
 
@@ -775,6 +792,7 @@ async def run(
             text = f"{turn['text']} {text}".strip()
             print(f"[merged] {text}", flush=True)
         turn.update(text=text, spoke=False)
+        last_phrase[0] = time.monotonic()
         turn["task"] = asyncio.create_task(handle(text, voice))
 
     last_yuri = [0.0]
@@ -831,7 +849,7 @@ async def run(
                 let_go()
                 return
             print(f"[voice {'-' if score is None else f'{score:.2f}'} -> {voice.value}]", flush=True)
-        if not command and not addressed(text):
+        if not command and not addressed(text, voice):
             print(f"[not for Hodor] {text}", flush=True)
             let_go()
             return

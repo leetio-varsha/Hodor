@@ -330,3 +330,22 @@ def test_the_focus_is_kept_over_a_restart(monkeypatch):
         assert sent[-1] == ("t6f", "сделай короче")
 
     asyncio.run(main())
+
+
+def test_a_thought_dictated_in_pieces_stays_with_hodor():
+    from hodor.focus import going_on
+
+    # he goes on while Hodor is still thinking about the first piece
+    assert going_on(100.0, busy=True, last_phrase=10.0, speech_end=0.0)
+    # the next piece a few seconds after the last one
+    assert going_on(105.0, busy=False, last_phrase=100.0, speech_end=0.0)
+    # a new wording right after Hodor's «Ладно, не отправляю»
+    assert going_on(125.0, busy=False, last_phrase=100.0, speech_end=120.0)
+    # he began while Hodor was still speaking
+    assert going_on(118.0, busy=False, last_phrase=100.0, speech_end=120.0)
+    # a while after the answer: room talk again
+    assert not going_on(131.0, busy=False, last_phrase=100.0, speech_end=120.0)
+    # an announcement long after the last exchange opens nothing
+    assert not going_on(302.0, busy=False, last_phrase=100.0, speech_end=300.0)
+    # nothing said to Hodor yet
+    assert not going_on(5.0, busy=False, last_phrase=float("-inf"), speech_end=0.0)
