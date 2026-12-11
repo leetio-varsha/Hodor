@@ -55,8 +55,7 @@ _RISKY = [
     r"напиши (ему|ей|им|в канал|клиент)", r"опубликуй", r"publish", r"запость", r"post\b",
     r"\bmr\b", r"\bpr\b", r"пулл?-?реквест", r"pull request", r"merge request",
     # money
-    r"оплат", r"плат[её]ж", r"заплат", r"перевед", r"refund", r"возврат", r"invoice",
-    r"счёт", r"счет", r"billing", r"биллинг", r"budget", r"бюджет", r"деньг", r"money",
+    r"оплат", r"заплат", r"перевед", r"refund", r"возврат",
 ]
 # Words that start like a risky stem but are not risky.
 _SAFE = [r"продолж", r"продум", r"продукт", r"проду", r"тегир", r"почти"]
@@ -68,10 +67,22 @@ _LETTER = [r"email", r"e-mail", r"письм", r"почт"]
 _SENDING = [r"отправ", r"отошл", r"вышл", r"разошл", r"перешл", r"пошл(?:и|ите|ю|[её]м|[её]шь)\b", r"шл(?:и|ите)\b",
             r"ответь", r"отвеча", r"скинь", r"сбрось", r"send", r"forward", r"reply to", r"mail to"]
 
+# Money is risky when it is being moved, not when it is mentioned: «как сделать это локально,
+# чтобы не платить деньги» asked for the code word (the owner's run and decision,
+# 2026-12-11). The acts themselves (оплати, заплати, переведи, возврат) are risky above;
+# these words raise the level only next to a verb of paying.
+_MONEY = [r"деньг", r"money", r"плат[её]ж", r"invoice", r"счёт", r"счет(?!чик)", r"billing", r"биллинг",
+          r"budget", r"бюджет"]
+_PAYING = [r"оплат", r"заплат", r"перевед", r"перевод", r"верн(?:и|ите|уть|[её]м)\b", r"refund", r"возврат",
+           r"спиш", r"куп(?:и|ите|ить|им)\b", r"выстав",
+           r"pay\b", r"charge", r"transfer", r"buy\b", r"spend"]
+
 _RISKY_RE = re.compile(r"(?<![\w-])(" + "|".join(_RISKY) + r")", re.IGNORECASE)
 _SAFE_RE = re.compile(r"(?<![\w-])(" + "|".join(_SAFE) + r")", re.IGNORECASE)
 _LETTER_RE = re.compile(r"(?<![\w-])(" + "|".join(_LETTER) + r")", re.IGNORECASE)
 _SENDING_RE = re.compile(r"(?<![\w-])(" + "|".join(_SENDING) + r")", re.IGNORECASE)
+_MONEY_RE = re.compile(r"(?<![\w-])(" + "|".join(_MONEY) + r")", re.IGNORECASE)
+_PAYING_RE = re.compile(r"(?<![\w-])(" + "|".join(_PAYING) + r")", re.IGNORECASE)
 
 _YES = {"да", "ага", "угу", "давай", "отправляй", "отправь", "отправить", "шли", "жми", "верно", "правильно",
         "конечно", "подтверждаю", "утверждаю", "yes", "yep", "go", "ок", "окей", "ok"}
@@ -104,6 +115,8 @@ def risky_words(text: str) -> list[str]:
         found.append(m.group(0).lower())
     if _SENDING_RE.search(text):
         found += [m.group(0).lower() for m in _LETTER_RE.finditer(text) if not _SAFE_RE.match(text[m.start():])]
+    if _PAYING_RE.search(text):
+        found += [m.group(0).lower() for m in _MONEY_RE.finditer(text)]
     return found
 
 
