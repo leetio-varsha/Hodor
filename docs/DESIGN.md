@@ -1,7 +1,37 @@
 # Hodor design
 
-Decisions taken so far (2026-12-09) and the open points. Facts about outside services carry
-a source; anything not checked is marked "unverified".
+The decisions of 2026-12-09 and what came of them. Facts about outside services carry a
+source; anything not checked is marked "unverified". The sections below "State" are the
+plan as it was written; where the build went another way, a line says so. How to use
+what exists is in the README.
+
+## State on 2026-12-11
+
+Front end B is the one in use; front end A was not built (deferred by the owner).
+
+| Planned | Built |
+|---|---|
+| Wake word: Porcupine or openWakeWord | A local Russian recognizer (sherpa-onnx, Vosk small ru) listens for «Ходор»; Porcupine was dropped (its free tier is not for this use, the owner chose open source). `listen.py` |
+| — | Only the owner's voice gives commands: a voiceprint (wespeaker CAM++), thresholds 0.35 / 0.45, lowered for debugging and to be raised again. A voice that is only "probably his" makes every send wait for «да» |
+| Session window on the wake word | Awake for 40 s after the wake word or the last exchange; the cloud speech-to-text gets audio only then |
+| Sessions named by space | Every session has a spoken name of its own, and the conversation has a focus: one session, set by code. `focus.py`, README "Names and the focus" |
+| Level 1 for an ordinary instruction | Level 1 only for a send to the session in focus; any other send waits for «да» with the full name read out |
+| Sent as Hodor's terminal | Sent as the owner typed it (no `<hc from>` mark): agents refused to act on a peer's message. Hodor's gate is then the only guard |
+| — | A session in focus that answers is told without being asked; its first message carries a note asking for a short answer in plain text |
+| — | Speech while awake but not for Hodor (talk in the room) is dropped by code, not by the prompt |
+| Herdr toggle with off / listening / thinking / speaking | `bin/hodor-switch`, a label in the glass status bar (off / on) and ⌘⇧H. The finer states are not shown |
+| Voice Brian | Voice George, picked by ear |
+| — | Speech allowance counter with spoken warnings. `credits.py` |
+| — | Rehearsals: the owner's recorded phrases played as the microphone, dry or against throwaway sessions. `rehearsal.py`, `scripts/rehearsal_summary.py` |
+| Hodor mutes on a call | Reads Tiho's call state; checked by rehearsal only, not on a real call |
+
+Measured end to end on the owner's recordings (subscription, Haiku, effort low; from the
+end of his phrase to Hodor's first sound): first phrase 3.8 s, a send mid-dialogue 2.0 s,
+a status question 1.6 s; speech-to-text is 0.2-0.4 s of that. The model call was the slow
+part: the Agent SDK client loaded every connector of the account (405 tools, ~325,000
+tokens a call) until `strict_mcp_config` cut it to Hodor's six tools (~5,000 tokens).
+
+Still open: see the end of this file.
 
 ## Goal
 
@@ -17,7 +47,7 @@ mic -> wake word (local) -> VAD + turn detection -> speech-to-text
 ```
 
 - **Wake word, local and free:** "Эй, Ходор" (two syllables alone would misfire more;
-  unverified, to measure). Candidates: Picovoice Porcupine (custom word in its Console,
+  unverified, to measure). Candidates (neither was used, see State): Picovoice Porcupine (custom word in its Console,
   needs an AccessKey) or openWakeWord / livekit-wakeword (open; on Apple Silicon use the
   TFLite backend, the ONNX one returns near-zero scores, openWakeWord#336).
 - **Session window:** the cloud connection opens on the wake word and closes after
@@ -38,7 +68,7 @@ API keys are for products serving other people
 subscription fits. `ANTHROPIC_API_KEY` must stay unset, or the SDK bills the API instead.
 
 One persistent `ClaudeSDKClient` session, no built-in tools, no settings files
-(`setting_sources=[]`), a short system prompt. Default `haiku` at effort `low`; `sonnet` for
+(`setting_sources=[]`), no account connectors (`strict_mcp_config`), a system prompt. Default `haiku` at effort `low`; `sonnet` for
 long output summaries or ambiguous commands.
 
 ### Measured latency (2026-12-09, `scripts/latency_probe.py`, Agent SDK 0.2.190)
@@ -78,11 +108,12 @@ floor; the model may raise a level when unsure, never lower it below the rule.
 | 3 Code word | merge, push, deploy, prod, delete, reset/force/drop, migrations, messages to people (Slack, Jira, Telegram), money | reads back action and target, waits for "подтверждаю"; a plain "yes" does not count |
 
 Level 1 becomes 2 when the transcript has low confidence, when two sessions match the
-target, or when the text to send is a paraphrase rather than what was said.
+target, when the text to send is a paraphrase rather than what was said, when the voice
+is only probably the owner's, or when the target is not the session in focus.
 
 ## Herdr integration
 
-Only a switch in Herdr: a toggle in the glass layout (a button plus a key) that turns the
+(As planned; what was built is in State.) Only a switch in Herdr: a toggle in the glass layout (a button plus a key) that turns the
 mode on and off and shows the state (off / listening / thinking / speaking). It talks to the
 Hodor process; the voice pipeline runs outside Herdr (a mod cannot open the microphone).
 Proactive announcements watch agent status through `herdr-app ls`.
@@ -129,7 +160,7 @@ window, a level-3 merge that waited for the code word and was cancelled.
 
 `src/hodor/voice.py`, Pipecat 1.18: LocalAudioTransport -> ElevenLabs Scribe v2 Realtime
 (ru) -> LLMUserAggregator (Silero VAD; default stop strategy = Smart Turn v3) -> a sink that
-drops context frames -> ElevenLabs Flash v2.5 (voice Brian, `HODOR_VOICE`) -> output.
+drops context frames -> ElevenLabs Flash v2.5 (voice George, `HODOR_VOICE`) -> output.
 `on_user_turn_stopped` feeds the text to the core; `say` queues a `TTSSpeakFrame`. Barge-in
 comes from the aggregator's interruptions. A session ends after `HODOR_IDLE` s (300) without
 speech or on «Ходор, спи».
@@ -150,10 +181,16 @@ answered it. Stopgap: the prompt tells Hodor to stay silent on speech not meant 
 
 ## Open
 
-- Russian accuracy and latency of Scribe v2 Realtime and of ElevenLabs turn-taking:
-  not published, to measure.
-- Wake word engine: Porcupine vs openWakeWord.
-- Wording of the confirmations and the cancel window length.
+- Not yet tried by the owner at the microphone: the focus, replies told on their own, the
+  room-talk filter, the switch with his headphones, the spoken allowance warning.
+- Voiceprint thresholds are at their debugging values; re-enrol on all recordings and
+  raise them.
+- What a running Hodor does when the headphones go away.
+- «письм» is a risky stem, so drafting a letter asks for the code word.
+- Latency below ~2 s needs the API backend (kept optional; it speaks its reasoning aloud
+  and needs a prompt fix first).
+- Front end A, a real call with Tiho, and work without headphones (echo cancellation):
+  deferred.
 
 ## Sources
 

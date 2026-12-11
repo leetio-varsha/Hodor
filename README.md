@@ -75,6 +75,10 @@ out. `HODOR_VOICE_NOTE=0` turns it off.
 
 `HODOR_IGNORE=t6d,t6g` makes the live Hodor leave such sessions alone meanwhile.
 
+With `HODOR_DEBUG=1` and the output kept in a file, `uv run python
+scripts/rehearsal_summary.py run.log -b` prints the run on one timeline (what was heard,
+said, sent) and how long each answer took.
+
 ## On and off
 
     bin/hodor-switch on | off | toggle | status
