@@ -16,6 +16,9 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import subprocess
+import sys
+import threading
 import time
 from collections import deque
 
@@ -195,6 +198,43 @@ def _device(kind: str, want: str | None) -> tuple[int | None, str]:
         return int(d["index"]), d["name"]
     finally:
         pa.terminate()
+
+
+# The audio devices as they are now. A separate process: PortAudio reads the list once
+# per process, and a device that went away stays in ours.
+_LIST_DEVICES = """
+import os, pyaudio
+os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+pa = pyaudio.PyAudio()
+print("\\n".join(pa.get_device_info_by_index(i)["name"] for i in range(pa.get_device_count())))
+"""
+DEVICE_POLL = 4.0  # seconds between looks at the device list
+
+
+def _start_again() -> None:
+    """Replace this process with a fresh `hodor voice`: new audio streams, same terminal."""
+    sys.stdout.flush()
+    os.environ["HODOR_BACK"] = "1"
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
+def device_names() -> set[str] | None:
+    """Names of the audio devices present, or None when the list could not be read.
+    HODOR_DEVICE_LIST=<file> (a name per line) stands in for it, to rehearse headphones
+    going away without taking them off."""
+    fake = os.environ.get("HODOR_DEVICE_LIST")
+    try:
+        if fake:
+            return {line.strip() for line in open(fake, encoding="utf-8") if line.strip()}
+        out = subprocess.run([sys.executable, "-c", _LIST_DEVICES], capture_output=True, text=True, timeout=10)
+        return set(out.stdout.splitlines()) if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def gone(present: set[str] | None, *wanted: str) -> list[str]:
+    """Which of the devices Hodor runs on are no longer there (none when unknown)."""
+    return [] if present is None else [w for w in dict.fromkeys(wanted) if w not in present]
 
 
 class _Door(FrameProcessor):
@@ -578,10 +618,42 @@ async def run(
                 print(f"[credits] {e!r}", flush=True)
             await asyncio.sleep(credits.CHECK_SECONDS)
 
+    away = {"on": False, "back": False}
+
+    async def device_watch() -> None:
+        """The headphones went away (taken off, out of range, switched off): the streams
+        to them are dead, and Hodor would go on «speaking» into nothing, deaf, and paying
+        for the speech (the owner's live run, 2026-12-11: three announcements nobody
+        heard). Go quiet at once; when they are back, start again on fresh streams."""
+        seen_back = 0
+        while True:
+            await asyncio.sleep(DEVICE_POLL)
+            missing = gone(await asyncio.to_thread(device_names), in_name, out_name)
+            if missing and not away["on"]:
+                print(f"[audio] пропало устройство ({', '.join(missing)}): молчу и жду его", flush=True)
+                away["on"] = quiet["on"] = True
+                await herdr.mark("waiting")
+                await drop_turn()
+                if ear:
+                    ear.sleep()
+            elif away["on"] and not missing:
+                seen_back += 1
+                if seen_back >= 2:  # Bluetooth settles for a moment
+                    print("[audio] устройство вернулось: запускаюсь заново", flush=True)
+                    away["back"] = True
+                    # Should the pipeline not let go of the dead streams, start again anyway.
+                    threading.Timer(15.0, _start_again).start()
+                    await worker.cancel()
+                    return
+            else:
+                seen_back = 0
+
     async def call_watch() -> None:
         """Go quiet when Tiho reports a call, and come back as he was when it ends."""
         while True:
             await asyncio.sleep(POLL_SECONDS)
+            if away["on"]:
+                continue  # device_watch holds the silence
             on = await asyncio.to_thread(calls.quiet)
             if on and not quiet["on"]:
                 print("[call] звонок: молчу и не слушаю", flush=True)
@@ -759,6 +831,9 @@ async def run(
     @worker.event_handler("on_pipeline_started")
     async def _started(_w, _frame):
         print("Ходор спит. Разбудить: «Эй, Ходор»." if ear else "Ходор слушает всех (--open).", flush=True)
+        await herdr.mark("")
+        if os.environ.pop("HODOR_BACK", None):
+            await announce("Я снова на связи.")
 
     await hodor.start()
     async def end_rehearsal() -> None:
@@ -774,9 +849,12 @@ async def run(
     pumper = asyncio.create_task(pump_watch())
     caller = asyncio.create_task(call_watch())
     counter = None if rehearsal else asyncio.create_task(credits_watch())
+    devices = None if rehearsal else asyncio.create_task(device_watch())
     try:
         await WorkerRunner(handle_sigint=True).run(worker)
     finally:
+        if devices:
+            devices.cancel()
         watcher.cancel()
         if live_news:
             live_news.cancel()
@@ -787,3 +865,5 @@ async def run(
         await hodor.stop()
         if ear:
             ear.close()
+        if away["back"]:
+            _start_again()

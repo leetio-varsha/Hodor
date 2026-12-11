@@ -158,6 +158,17 @@ async def send(address: str, text: str, *, force: bool = False) -> str:
     return await _run(*argv, env=_as_owner())
 
 
+async def mark(state: str) -> None:
+    """Label Hodor's own terminal with his state (`hodor=<state>`; empty removes it), for
+    whoever shows it: the switch in the Herdr status bar reads it. Never an error."""
+    if not SELF or os.environ.get("HODOR_DRY_RUN"):
+        return
+    try:
+        await _run("hc", "label", SELF, f"hodor={state}")
+    except Exception:  # noqa: BLE001 — a label is not worth a failure
+        pass
+
+
 async def show(address: str) -> None:
     """Bring the terminal's space, tab and pane to the front in Herdr."""
     _check(address)

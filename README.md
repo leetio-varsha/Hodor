@@ -90,6 +90,13 @@ read hodor-voice` shows what it heard and said) and prints `on`, `off` or `faile
 for the full log. Symlink the script into `PATH` and bind it in Herdr: the owner's glass
 layout has a «Hodor on/off» label in its status bar and ⌘⇧H (`herdr-glass-status.hodor`).
 
+When the headphones go away (taken off, out of range) the streams to them are dead:
+Hodor goes quiet at once, labels his terminal `hodor=waiting` (the status bar shows
+«Hodor: no headphones»), and when they are back starts again in the same terminal and
+says «Я снова на связи». What sessions did meanwhile is not told afterwards: ask.
+`HODOR_DEVICE_LIST=<file>` (a device name per line) stands in for the real list, to
+rehearse this without taking them off.
+
 ## The speech allowance
 
 Recognition and speech draw on one monthly ElevenLabs allowance (Starter: 40,000). `hodor
