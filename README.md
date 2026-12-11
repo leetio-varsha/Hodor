@@ -58,6 +58,13 @@ without being asked (read as is up to 500 characters, retold when longer) and li
 for 40 s without the wake word. The focus is dropped after 3 minutes without a word
 about it; a session that was sent something keeps it until it answers (30 minutes at most).
 
+The first message of a conversation with an agent ends with a note that the owner is on
+a voice link: do the work in full, answer briefly, in plain text in the message, no files
+or tables (`VOICE_NOTE` in `core.py`). An answer like that can be read aloud as is. The
+note goes once per conversation (again when the focus has been elsewhere), never to a
+plain shell or as the answer to a blocked agent's question, and the read-back leaves it
+out. `HODOR_VOICE_NOTE=0` turns it off.
+
 ## Rehearsals
 
     hodor record              the owner records the test phrases (`hodor record w-`: one set)

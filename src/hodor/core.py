@@ -33,6 +33,17 @@ EFFORT = os.environ.get("HODOR_EFFORT", "low")
 # A reply of the session in focus up to this long is read out as it is; a longer one is
 # retold in a few phrases (the owner can ask to hear it whole).
 READ_WHOLE = int(os.environ.get("HODOR_READ_WHOLE", "500"))
+# Added to what an agent is sent when a conversation with it begins (once, not to every
+# phrase): its answer is going to be read aloud, and a draft put in a file or a long
+# table cannot be. The owner knows the text, so the read-back leaves it out (his
+# decision, 2026-12-11). HODOR_VOICE_NOTE=0 turns it off.
+VOICE_NOTE = "" if os.environ.get("HODOR_VOICE_NOTE") == "0" else (
+    "(Я на голосовой связи: работу делай полностью, а ответ дай коротко, "
+    "обычным текстом прямо в сообщении, без файлов и таблиц.)")
+
+
+def with_note(text: str) -> str:
+    return f"{text.rstrip()} {VOICE_NOTE}" if VOICE_NOTE else text
 # What a new agent session runs (the personal account's Claude Code, as Yuri starts it).
 AGENT_ARGV = ["zsh", "-ic", os.environ.get("HODOR_AGENT_CMD", "minion")]
 
@@ -54,6 +65,7 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 - last_reply: последний ответ агента целиком, из его журнала, а не с экрана. Когда просят прочитать ответ дословно или целиком — aloud=true: Ходор сам зачитает текст как есть, а ты после этого ничего не говоришь. Чтобы пересказать ответ — aloud=false. Работает для сессий Claude Code; если журнала нет, бери read_session.
 - read_session: экран и недавний вывод одной сессии. Чтобы пересказать, что агент сделал или о чём спрашивает. Пересказывай суть, не зачитывай.
 - send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят, как и «э-э-э», «а-а-а» и другие звуки раздумья («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
+  К первому сообщению разговора с агентом код сам дописывает пометку, что владелец на голосовой связи и ответ нужен короткий, текстом: сам её не добавляй и вслух не упоминай.
 - show_session: показать сессию на экране.
 - open_session: новая вкладка; с task — запускает агента с этой задачей.
 
@@ -222,7 +234,7 @@ class Hodor:
             # Mid-dialogue the read-back is short: the name, the text, and the window.
             brief = level == Level.WINDOW and in_focus and self._ongoing
             self._queue(Pending(s.address, s.name or s.space, text, level, reason, force=force, brief=brief),
-                        lambda: herdr.send(s.address, text, force=force))
+                        lambda: self._send(s, text, force=force))
             await self._announce_pending()
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
@@ -247,7 +259,8 @@ class Hodor:
             level, reason = assess(task, target_state=None, unsure=not self._voice_sure)
             where = args.get("space") or "новую вкладку"
             self._queue(Pending("new", f"{where} (новый агент)", task, level, reason),
-                        lambda: herdr.open_session(space_id=space_id, name=None, folder=folder, argv=AGENT_ARGV, task=task))
+                        lambda: herdr.open_session(space_id=space_id, name=None, folder=folder, argv=AGENT_ARGV,
+                                                   task=with_note(task)))
             await self._announce_pending()
             return _text(f"Queued at level {int(level)} ({reason}). Hodor reads it back and handles the confirmation. Say nothing more.")
 
@@ -273,15 +286,26 @@ class Hodor:
             # A barge-in cancels the turn, never a send half-way through.
             await asyncio.shield(act())
             self._gate_note = f"отправлено: «{p.text}» в {p.where}"
-            if p.address != "new":
-                # What the owner just sent to (he heard its name) is what he is talking with,
-                # and stays so until it answers.
-                self._set_focus(p.address, p.where, "sent to it")
-                self.focus.waiting = True
             await self.say("Запустил." if p.address == "new" else "Отправил." if p.brief else f"Отправил в {p.where}.")
         except herdr.HerdrError as e:
             self._gate_note = f"не получилось отправить: «{p.text}» в {p.where}"
             await self.say(f"Не получилось: {e}")
+
+    async def _send(self, s: herdr.Session, text: str, *, force: bool) -> None:
+        """The owner's words go to a session. The first ones of a conversation with an
+        agent carry the voice-link note; an answer to a blocked agent's question and a
+        command for a plain shell never do."""
+        focus = self.current_focus()
+        noted = bool(focus and focus.address == s.address and focus.noted)
+        note = bool(VOICE_NOTE) and s.is_agent and not force and not noted
+        await herdr.send(s.address, with_note(text) if note else text, force=force)
+        if note:
+            print(f"[note] {s.name or s.space}: told the owner is on a voice link", flush=True)
+        # What the owner just sent to (he heard its name) is what he is talking with,
+        # and stays so until it answers.
+        self._set_focus(s.address, s.name or s.space, "sent to it")
+        self.focus.waiting = True
+        self.focus.noted = noted or note
 
     async def _after_window(self) -> None:
         # The window to say «стоп» opens when the read-back has been heard, not when it was

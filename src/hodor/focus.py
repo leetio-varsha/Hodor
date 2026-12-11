@@ -185,6 +185,7 @@ class Focus:
     address: str
     name: str
     at: float = field(default_factory=time.monotonic)  # the last word about it
+    noted: bool = False  # it was told the owner is on a voice link (core.VOICE_NOTE)
     waiting: bool = False                              # it was sent something and has not answered
 
     def fresh(self) -> bool:
