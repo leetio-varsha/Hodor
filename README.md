@@ -136,8 +136,14 @@ and gate.
 
 Measured 2026-12-10, 20 status questions each, end of the owner's words to the first
 spoken sentence: subscription median 1.37 s, p90 1.68 s, worst 5.30 s; API median 0.88 s,
-p90 1.14 s, worst 1.50 s. The API path has no CLI hop and thinking is reliably off there
-(the subscription CLI kept thinking despite `thinking: disabled`).
+p90 1.14 s, worst 1.50 s. The API path has no CLI hop.
+
+Those figures were taken with thinking off on the API, and with thinking off the model
+reasons in its reply, which is spoken («Владелец просит сказать слово…»). Since
+2026-12-11 the API path runs adaptive thinking at low effort (`HODOR_API_THINKING`),
+which keeps the reasoning out of the reply. Whole turns without audio, 24 phrases, on a
+fake fleet: API with adaptive thinking median 1.2 s, p90 2.2 s; subscription median
+1.7 s, p90 2.7 s; API with thinking off median 0.9 s, p90 1.8 s, but it narrates.
 
 ## Calls (Tiho)
 

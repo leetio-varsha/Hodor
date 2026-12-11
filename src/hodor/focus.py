@@ -181,12 +181,18 @@ _TO_HODOR = re.compile(
     r"подтвержд|дальше|ещ[её] раз|подробн|короче|целиком|перескажи|расскажи|стоп|спи\b)", re.IGNORECASE)
 
 
+def asks_hodor(text: str, focus: "Focus | None") -> bool:
+    """The phrase is a request to Hodor by its own words: his name, a verb of his trade
+    («скажи», «прочитай», «что она ответила»), or a pointer at the session in focus."""
+    return bool(_HODOR.search(text.lower()) or _TO_HODOR.search(text) or (focus and same_one(text)))
+
+
 def for_hodor(text: str, ss: list, focus: "Focus | None") -> bool:
     """Whether a phrase with no «Ходор» in it still reads as said to Hodor: it names a
     session or a space, points at the one in focus, or uses the words of his trade. The
     owner also talks to people in the room, and for a while after a conversation the
     microphone is open without the wake word."""
-    if _TO_HODOR.search(text) or (focus and same_one(text)):
+    if asks_hodor(text, focus):
         return True
     heard = _heard(text)
     stems = set()

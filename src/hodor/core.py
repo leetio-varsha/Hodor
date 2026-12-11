@@ -25,7 +25,7 @@ from claude_agent_sdk import (
 )
 
 from . import herdr, transcript
-from .focus import REACT_SECONDS, Focus, named, same_one
+from .focus import REACT_SECONDS, Focus, asks_hodor, named, same_one
 from .gate import WINDOW_SECONDS, Level, Pending, answer, assess, without_fillers
 
 MODEL = os.environ.get("HODOR_MODEL", "haiku")
@@ -49,7 +49,8 @@ AGENT_ARGV = ["zsh", "-ic", os.environ.get("HODOR_AGENT_CMD", "minion")]
 
 SYSTEM = """Ты Ходор, голосовой помощник своего владельца. Владелец управляет через тебя сессиями агентов (Claude Code, Kimi) в приложении Herdr. Ты мужского рода: «понял», «нашёл», «сделал». Обращайся на «ты» и никогда не называй владельца по имени, даже если откуда-то его знаешь.
 Ты диспетчер, а не исполнитель: сам не пишешь черновики, письма и код и не решаешь задачи владельца — это делают сессии. Просьбу что-то сделать («напиши», «подготовь», «проверь», «исправь») передавай в сессию через send_to_session, а не выполняй сам.
-Микрофон слышит и комнату, а владелец разговаривает не только с тобой. Твоё дело — только сессии: их состояние, их ответы, просьбы для них. Если в фразе нет слова «Ходор» и она не про сессии и не про то, что ты только что сказал (разговор с другими людьми, бытовой вопрос, обрывок, бессмыслица), она не тебе: ответь пустой строкой и ничего не делай. Не переспрашивай «что именно искать?» и не объясняй, что не понял: молчание лучше.
+Микрофон слышит и комнату, а владелец разговаривает не только с тобой. Твоё дело — только сессии: их состояние, их ответы, просьбы для них. Если в фразе нет слова «Ходор» и она не про сессии и не про то, что ты только что сказал (разговор с другими людьми, бытовой вопрос, обрывок, бессмыслица), она не тебе: ответь ровно так: [молчу] — и ничего не делай. Просьба что-то передать, прочитать, показать или открыть («скажи ей…», «передай», «прочитай», «покажи», «что она ответила») — всегда тебе, и без слова «Ходор». Вопрос к тебе самому на «ты» («ты тут?», «что ты умеешь?», «почему ты молчал?», «а ты можешь…?») — тоже тебе: ответь одной-двумя фразами. Не переспрашивай «что именно искать?» и не объясняй, что не понял: молчание лучше.
+Всё, что ты пишешь, сразу произносится вслух владельцу, каждое слово. Поэтому пиши только сам ответ ему: не рассуждай письменно, не пересказывай, что он сказал или просит («владелец просит…», «фраза не содержит…»), не объясняй свои правила и почему ты молчишь, не говори о себе в третьем лице («Ходор умеет…» — говори «я умею»). Перед вызовом любого инструмента не пиши ничего («посмотрю, что там», «открываю вкладку», «сейчас проверю»): сначала вызови, потом одним ответом скажи результат. Если сказать нечего — [молчу].
 Ты говоришь голосом, поэтому:
 - отвечай по-русски, коротко, одной-тремя фразами, без markdown, списков, кода и путей к файлам; не начинай фразы с тире и не делай заголовков вроде «Остальные сессии:» — это речь, а не текст;
 - если просят подробно — до шести фраз: по одной на сессию, которая работает или ждёт; простаивающие терминалы не упоминай;
@@ -64,7 +65,7 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 - list_sessions: тот же список; вызывай, только если блока нет или он пустой.
 - last_reply: последний ответ агента целиком, из его журнала, а не с экрана. Когда просят прочитать ответ дословно или целиком — aloud=true: Ходор сам зачитает текст как есть, а ты после этого ничего не говоришь. Чтобы пересказать ответ — aloud=false. Работает для сессий Claude Code; если журнала нет, бери read_session.
 - read_session: экран и недавний вывод одной сессии. Чтобы пересказать, что агент сделал или о чём спрашивает. Пересказывай суть, не зачитывай.
-- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят, как и «э-э-э», «а-а-а» и другие звуки раздумья («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
+- send_to_session: отправить текст в сессию, как если бы владелец его напечатал. В сессию агента передавай слова владельца как есть (verbatim=true): всё, что он сказал после названия сессии, слово в слово, не сокращая; слова, которыми он назвал сессию («сессии про Романа», «в Зорию», «ей»), в текст не входят, как и «э-э-э», «а-а-а» и другие звуки раздумья («скажи Зории: напиши слово привет» — это текст «напиши слово привет», а не «привет»); агент сам поймёт, что делать. Не решай за владельца, опасна ли просьба, и не выспрашивай детали, которые поймёт агент: вызывай send_to_session, а рискованное остановит код, он сам потребует подтверждение; даже слияние, удаление или деплой не переспрашивай сам («отправить сессии просьбу смержить?») — сразу вызывай, спросит код. Никогда не подменяй просьбу владельца своей командой или «безопасной проверкой» вместо неё; если сомневаешься — спроси. Только для простого терминала (zsh) можно сформулировать команду оболочки, и тогда verbatim=false. Если ты переформулировал — verbatim=false. Если не уверен, какая сессия — ambiguous=true, а лучше сначала переспроси. Если не уверен, что правильно расслышал — unsure=true. Если действие кажется опасным, а правила могли его не заметить — care=3.
   К первому сообщению разговора с агентом код сам дописывает пометку, что владелец на голосовой связи и ответ нужен короткий, текстом: сам её не добавляй и вслух не упоминай.
 - show_session: показать сессию на экране.
 - open_session: новая вкладка; с task — запускает агента с этой задачей.
@@ -72,6 +73,8 @@ SYSTEM = """Ты Ходор, голосовой помощник своего в
 Отправку подтверждает не модель, а код Ходора: после send_to_session или open_session с задачей ничего не обещай и не говори «отправил». Код сам зачитает, что уйдёт, и спросит подтверждение, если нужно. Перед таким вызовом и после него не пиши никакого текста: ни «отправляю», ни «готово».
 
 Блок [фокус] — сессия, с которой владелец сейчас разговаривает. Если он не назвал сессию («скажи ей», «попроси сессию», «прочитай», «что она ответила», «зачитай черновик»), речь о ней: читай её и отправляй в неё. Если он назвал другую сессию — работай с той, которую назвал. Если в блоке есть строка «в этой фразе владелец, похоже, назвал другую» — это подсказка кода по его словам: скорее всего, речь о той сессии; но если слова оттуда — часть самой просьбы («скажи ей: напиши письмо Роману»), сессия остаётся прежней. Пока фокус есть, не переспрашивай «в какую сессию?» из-за того, что какая-то другая сессия чего-то ждёт («напиши ответ, что да» при фокусе — это в сессию в фокусе, даже если «да» ждёт и другая): отправляй в фокус, код вслух назовёт сессию, и владелец успеет сказать «стоп». Если фокуса нет и из слов не ясно, какая сессия, не угадывай: спроси «в какую сессию?» и перечисли две-три подходящие по именам. Фокус ведёт код по словам владельца; ты его не меняешь и вслух слово «фокус» не говоришь.
+
+Блок [владелец, обращается к тебе] вместо [владелец]: код по словам фразы уже установил, что она тебе (в ней твоё имя, просьба передать, прочитать или показать, или указание на сессию в фокусе). На такую фразу [молчу] не отвечают: выполни её, а если не хватает сессии или текста — переспроси.
 
 Блок [событие] вместо [владелец] — это не слова владельца, а то, что произошло само (сессия в фокусе ответила). Сделай, что в нём сказано, и ничего никуда не отправляй.
 
@@ -96,19 +99,55 @@ def split_sentences(buf: str) -> tuple[list[str], str]:
     return [p.strip() for p in parts[:-1] if p.strip()], parts[-1]
 
 
+# Square brackets in the model's text: an aside, never speech.
+_ASIDE = re.compile(r"\[[^\]\n]{0,60}\]")
+
+
 class Speaker:
     """Turns streamed reply text into spoken sentences, and goes quiet once an acting tool
-    starts (the gate's read-back speaks for that action)."""
+    starts (the gate's read-back speaks for that action).
+
+    The first sentence of a text block waits for what follows it. Before a tool call the
+    model likes to say what it is about to do («Сейчас посмотрю», «Передаю Зории просьбу…»)
+    whatever the prompt says, on the API most of all; spoken, that is noise before the
+    answer or a second read-back. So: a tool call right after it drops it, a second
+    sentence or the end of the reply releases it. The wait is the few tokens it takes to
+    know."""
 
     def __init__(self, say: Callable[[str], Awaitable[None]]):
         self.say = say
         self.buf = ""
         self.muted = False
         self.streamed = False
+        self.held: str | None = None  # a block's first sentence, not yet spoken
+        self.opened = False           # the block in progress already has a sentence
 
     def tool_started(self, name: str) -> None:
+        self.held = None  # what the model said it was going to do
         if name.rsplit("__", 1)[-1] in ACTING:
             self.muted, self.buf = True, ""
+
+    async def _voice(self, sentence: str) -> None:
+        # «[молчу]» is the model's way to say nothing (on the API it cannot answer with an
+        # empty string, and wrote «[пустой ответ]», which was spoken); a block's name it
+        # quotes is not for the ear either.
+        sentence = re.sub(r"\s+([.,!?…])", r"\1", _ASIDE.sub("", sentence)).strip()
+        if re.search(r"\w", sentence):
+            await self.say(sentence)
+
+    async def _release(self) -> None:
+        held, self.held = self.held, None
+        if held:
+            await self._voice(held)
+
+    async def _sentence(self, sentence: str) -> None:
+        if not self.opened:
+            self.opened = True
+            await self._release()  # an earlier block's sentence, if a text block follows it
+            self.held = sentence
+            return
+        await self._release()
+        await self._voice(sentence)
 
     async def text(self, piece: str) -> None:
         self.streamed = True
@@ -116,13 +155,16 @@ class Speaker:
             return
         done, self.buf = split_sentences(self.buf + piece)
         for sentence in done:
-            await self.say(sentence)
+            await self._sentence(sentence)
+        if self.held and self.opened and self.buf.strip():
+            await self._release()  # a second sentence has begun: this is an answer
 
     async def block_end(self) -> None:
-        """A text block ended: say its tail before any tool runs."""
+        """A text block ended: its tail is a sentence too. Whether the block's lone
+        sentence is spoken depends on what comes next (a tool call, or the end)."""
         if self.buf.strip() and not self.muted:
-            await self.say(self.buf.strip())
-        self.buf = ""
+            await self._sentence(self.buf.strip())
+        self.buf, self.opened = "", False
 
     async def finish(self, queued: Callable[[], bool], whole: str = "", failed: bool = False) -> None:
         # After queuing an action the read-back speaks for it; the model's words would only
@@ -131,8 +173,9 @@ class Speaker:
             return
         if self.streamed:
             await self.block_end()
+            await self._release()
         elif whole.strip():
-            await self.say(whole.strip())
+            await self._voice(whole.strip())
         elif failed:
             await self.say("Что-то пошло не так, попробуй ещё раз.")
 
@@ -496,7 +539,9 @@ class Hodor:
         about = f"{focus.name} ({focus.address})" if focus else "нет"
         if self._candidate and not event:
             about += f"\nв этой фразе владелец, похоже, назвал другую: {self._candidate.name} ({self._candidate.address})"
-        label = "[событие]" if event else "[владелец]"
+        # By his own words the phrase is a request to Hodor: the model must not answer
+        # it with silence (on the API it did, to «скажи ей сделать короче»).
+        label = "[событие]" if event else "[владелец, обращается к тебе]" if asks_hodor(text, focus) else "[владелец]"
         speech = f"[озвучка]\n{self.credits}\n" if self.credits else ""
         return f"[сессии сейчас]\n{listing}\n[фокус]\n{about}\n[отправка]\n{self._gate_state()}\n{speech}{label}\n{text}"
 
