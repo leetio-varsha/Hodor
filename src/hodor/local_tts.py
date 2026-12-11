@@ -27,6 +27,16 @@ SAY_SAMPLE_RATE = 22050
 _CHUNK = SAY_SAMPLE_RATE * 2 // 5  # 0.2 s of 16-bit mono
 
 
+# Milena reads « and » aloud, as the word "backslash" (heard in a round trip through
+# recognition, 2026-12-11), and every confirmation of Hodor's quotes the text it will send.
+_QUOTES = str.maketrans("", "", "«»“”„‟\"")
+
+
+def for_say(text: str) -> str:
+    """`text` as the system voice should get it: without the marks it would read aloud."""
+    return re.sub(r"\s{2,}", " ", text.translate(_QUOTES)).strip()
+
+
 def say_voices() -> dict[str, str]:
     """The voices installed on this Mac: name -> locale («Milena» -> «ru_RU»)."""
     out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
@@ -45,7 +55,7 @@ async def say_pcm(text: str, voice: str = SAY_VOICE, rate: str | None = SAY_RATE
     """`text` spoken by a macOS voice: 16-bit mono PCM at SAY_SAMPLE_RATE."""
     with tempfile.TemporaryDirectory(prefix="hodor-say-") as d:
         src, out = Path(d) / "text.txt", Path(d) / "speech.wav"
-        src.write_text(text, encoding="utf-8")  # (from a file: a phrase may begin with a dash)
+        src.write_text(for_say(text), encoding="utf-8")  # (from a file: a phrase may begin with a dash)
         cmd = ["say", "-v", voice, *(["-r", str(rate)] if rate else []),
                f"--data-format=LEI16@{SAY_SAMPLE_RATE}", "-o", str(out), "-f", str(src)]
         proc = await asyncio.create_subprocess_exec(
