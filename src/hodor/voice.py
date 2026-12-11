@@ -65,8 +65,8 @@ from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 # George (ElevenLabs premade); the owner picked it by ear on 2026-12-10. `hodor voices` auditions.
 VOICE = os.environ.get("HODOR_VOICE", "JBFqnCBsd6RMkjVDRZzb")
 TTS_MODEL = os.environ.get("HODOR_TTS_MODEL", "eleven_flash_v2_5")
-# Who speaks: "elevenlabs" (paid, a monthly allowance) or "say", the macOS system voice
-# (free, made on this machine; see local_tts.py). Recognition stays with ElevenLabs.
+# Who speaks: "elevenlabs" (paid, a monthly allowance) or a voice made on this machine,
+# free: "silero", "piper" or "say" (see local_tts.py). Recognition stays with ElevenLabs.
 TTS = os.environ.get("HODOR_TTS", "elevenlabs")
 # A short reply this soon after a turn verified as Yuri counts as "probably Yuri".
 TRUST_SECONDS = 30.0
@@ -388,11 +388,11 @@ async def run(
             keyterms=keyterms,
         )
     )
-    if TTS == "say":
-        from .local_tts import SAY_VOICE, SayTTSService
+    if TTS != "elevenlabs":
+        from .local_tts import local_voice
 
-        tts = SayTTSService()
-        print(f"[tts] голос этого компьютера: {SAY_VOICE} (без лимита и оплаты)", flush=True)
+        tts, voice_name = local_voice(TTS)
+        print(f"[tts] голос этого компьютера: {voice_name} (без лимита и оплаты)", flush=True)
     else:
         tts = ElevenLabsTTSService(
             api_key=key,
