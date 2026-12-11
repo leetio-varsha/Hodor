@@ -314,3 +314,19 @@ def test_a_request_by_its_own_words():
     assert asks_hodor("А что там у неё?", f) and not asks_hodor("А что там у неё?", None)
     assert not asks_hodor("Да там вчера по программе было несколько упражнений", f)
     assert not asks_hodor("Какая сегодня погода?", None)
+
+
+def test_the_focus_is_kept_over_a_restart(monkeypatch):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch, note="(на голосовой связи)")
+    h.restore_focus("t6f", "Polaris, Сообщение от романа", noted=True, waiting=True)
+
+    async def main():
+        f = h.current_focus()
+        assert f.address == "t6f" and f.noted and f.waiting
+        # the conversation goes on: no note again, no «да» asked for
+        a = next(s for s in ss if s.address == "t6f")
+        await h._send(a, "сделай короче", force=False)
+        assert sent[-1] == ("t6f", "сделай короче")
+
+    asyncio.run(main())

@@ -14,6 +14,7 @@ asleep, no audio leaves the Mac. `hodor voice --open` skips both (a quiet room o
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import subprocess
@@ -641,6 +642,12 @@ async def run(
                 if seen_back >= 2:  # Bluetooth settles for a moment
                     print("[audio] устройство вернулось: запускаюсь заново", flush=True)
                     away["back"] = True
+                    # The conversation goes on after a short absence: the session he was
+                    # talking with stays the one (a long absence has let the focus go).
+                    kept = hodor.current_focus()
+                    if kept:
+                        os.environ["HODOR_BACK_FOCUS"] = json.dumps(
+                            {"address": kept.address, "name": kept.name, "noted": kept.noted, "waiting": kept.waiting})
                     # Should the pipeline not let go of the dead streams, start again anyway.
                     threading.Timer(15.0, _start_again).start()
                     await worker.cancel()
@@ -704,6 +711,8 @@ async def run(
         await hush()
 
     hodor = Hodor(say)
+    if kept := os.environ.pop("HODOR_BACK_FOCUS", None):
+        hodor.restore_focus(**json.loads(kept))
 
     async def spoken() -> None:
         """Returns when what Hodor has said so far has been played (or dropped)."""
