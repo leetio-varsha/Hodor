@@ -75,7 +75,7 @@ def test_focus_goes_stale():
     assert f.fresh()
 
 
-def hodor_with(ss, monkeypatch):
+def hodor_with(ss, monkeypatch, note=""):
     said, sent = [], []
 
     async def say(t):
@@ -91,6 +91,7 @@ def hodor_with(ss, monkeypatch):
     monkeypatch.setattr(herdr, "sessions", sessions)
     monkeypatch.setattr(herdr, "send", send)
     monkeypatch.setattr(core, "WINDOW_SECONDS", 0.01)
+    monkeypatch.setattr(core, "VOICE_NOTE", note)
     h = Hodor(say)
     tools = {t.name: t.handler for t in h._tools()}
     return h, tools, said, sent
@@ -225,3 +226,65 @@ def test_room_talk_is_not_for_hodor():
                  "Что там у неё?"):
         assert for_hodor(said, ss, olga), said
     assert not for_hodor("Что там у неё?", ss, None)  # no one in focus to point at
+
+
+def test_the_voice_note_goes_once_per_conversation(monkeypatch):
+    ss = fleet()
+    note = "(на голосовой связи)"
+    h, tools, said, sent = hodor_with(ss, monkeypatch, note=note)
+
+    async def main():
+        a = next(s for s in ss if s.address == "t6f")
+        b = next(s for s in ss if s.is_agent and s.address != "t6f")
+        await h._send(a, "подготовь черновик", force=False)
+        assert sent[-1] == ("t6f", f"подготовь черновик {note}")
+        assert h.focus.address == "t6f" and h.focus.waiting and h.focus.noted
+        # the conversation goes on: its next phrases go as said
+        await h._send(a, "сделай короче", force=False)
+        assert sent[-1] == ("t6f", "сделай короче")
+        # another session, then back: each conversation begins with the note
+        await h._send(b, "что с тестами", force=False)
+        assert sent[-1] == (b.address, f"что с тестами {note}")
+        await h._send(a, "продолжай", force=False)
+        assert sent[-1] == ("t6f", f"продолжай {note}")
+        # the focus went stale and he came back by asking about it, not by sending
+        h.focus = None
+        h._set_focus("t6f", a.name, "named")
+        await h._send(a, "ещё короче", force=False)
+        assert sent[-1] == ("t6f", f"ещё короче {note}")
+
+    asyncio.run(main())
+
+
+def test_the_voice_note_is_not_for_a_blocked_agent_or_a_shell(monkeypatch):
+    ss = fleet()
+    note = "(на голосовой связи)"
+    h, tools, said, sent = hodor_with(ss, monkeypatch, note=note)
+
+    async def main():
+        a = next(s for s in ss if s.address == "t6f")
+        # an answer to its permission question must arrive as said
+        await h._send(a, "да", force=True)
+        assert sent[-1] == ("t6f", "да") and not h.focus.noted
+        # so the note is still owed
+        await h._send(a, "теперь напиши тесты", force=False)
+        assert sent[-1] == ("t6f", f"теперь напиши тесты {note}")
+        shell = next(s for s in ss if not s.is_agent)
+        await h._send(shell, "ls", force=False)
+        assert sent[-1] == (shell.address, "ls")
+
+    asyncio.run(main())
+
+
+def test_the_read_back_leaves_the_note_out(monkeypatch):
+    ss = fleet()
+    h, tools, said, sent = hodor_with(ss, monkeypatch, note="(на голосовой связи)")
+
+    async def main():
+        await tools["send_to_session"]({"address": "t6f", "text": "подготовь черновик"})
+        assert "голосовой" not in said[-1]
+        await h.hear("да", voice="short")
+        assert sent == [("t6f", "подготовь черновик (на голосовой связи)")]
+        assert "голосовой" not in " ".join(said) and "голосовой" not in h._gate_note
+
+    asyncio.run(main())
