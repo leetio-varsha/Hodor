@@ -149,6 +149,8 @@ LETTERS_PER_SECOND = 14
 # After the name, «Да?» waits this long and is skipped when the owner keeps talking
 # (the command came in the same breath).
 GREET_DELAY = 0.6
+NAME_DELAY = 0.4   # after a turn of the name alone: is he going on?
+GREET_AGAIN = 2.5  # one «Да?» per call: the wake word and its transcript are the same call
 SPEECH_PEAK = 0.05  # microphone level (0..1) above which the owner is still speaking
 # Paused speech comes back by itself this long after the last voice in the microphone, when
 # the turn has not decided its fate yet: turn detection may hold a turn open for 20 s.
@@ -366,15 +368,25 @@ async def run(
         if words_besides_name(ear.wake_heard):
             print(f"[wake with a command] {ear.wake_heard}", flush=True)
             return  # «прочитай ответ, Ходор»: the phrase is the command, no «Да?»
+        asyncio.create_task(greet(GREET_DELAY))
 
-        async def greet():
-            await asyncio.sleep(GREET_DELAY)
-            still_talking = ear.peak_since(time.monotonic() - 0.35) > SPEECH_PEAK
-            answering = turn["task"] is not None and not turn["task"].done()
-            if not (still_talking or answering):
-                await say("Да?")
+    greeted = {"at": 0.0}
 
-        asyncio.create_task(greet())
+    async def greet(delay: float) -> None:
+        """«Да?» to the name said alone, unless the owner is going on with a phrase. Asked
+        for by the wake word and again by a turn that held nothing but the name: the wake
+        word often comes while he is still saying it, and silence in return reads as
+        «Hodor does not hear me» (the owner's first run from the switch, 2026-12-11: five
+        «Эй, Ходор», no answer)."""
+        await asyncio.sleep(delay)
+        if ear.peak_since(time.monotonic() - 0.35) > SPEECH_PEAK:
+            return  # still talking: the phrase, or the turn that ends it, decides
+        answering = turn["task"] is not None and not turn["task"].done()
+        speaking = fader.playing or speech_q or flight["n"]
+        if answering or speaking or hodor.pending or time.monotonic() - greeted["at"] < GREET_AGAIN:
+            return
+        greeted["at"] = time.monotonic()
+        await say("Да?")
 
     async def on_stop_word():
         """«Стоп» heard by the local recognizer, well before the cloud's transcript of it:
@@ -710,6 +722,7 @@ async def run(
             # the owner is about to go on, so paused speech stays paused (pump_watch resumes
             # it if nothing follows).
             print(f"[just the name] {text}", flush=True)
+            asyncio.create_task(greet(NAME_DELAY))
             return
         voice = Voice.YURI
         if ear:
