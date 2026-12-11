@@ -85,3 +85,19 @@ def test_a_letter_is_risky_only_when_sent():
     # the other channels to people are untouched
     for other in ("напиши ему в слак", "скажи в телеграме что готово"):
         assert level(other) == Level.CODE_WORD, other
+
+
+def test_money_is_risky_when_moved_not_when_mentioned():
+    from hodor.gate import risky_words
+
+    for mention in (
+        "Как мы можем это делать локально, чтобы не использовать квоту и не платить деньги?",
+        "посчитай, сколько денег уходит на озвучку" , "какой у нас бюджет на месяц",
+        "покажи счёт за ноябрь", "проверь счётчик кредитов", "что там с биллингом", "сколько денег мы потратили и сколько списали",
+    ):
+        assert risky_words(mention) == [], mention
+    for act in (
+        "переведи деньги подрядчику", "оплати счёт", "выстави счёт клиенту", "верни деньги за заказ",
+        "купи ещё кредитов с бюджета", "сделай возврат", "спиши деньги с карты", "отправь клиенту инвойс",
+    ):
+        assert risky_words(act), act
