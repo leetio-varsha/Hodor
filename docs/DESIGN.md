@@ -12,7 +12,7 @@ Front end B is the one in use; front end A was not built (deferred by the owner)
 | Planned | Built |
 |---|---|
 | Wake word: Porcupine or openWakeWord | A local Russian recognizer (sherpa-onnx, Vosk small ru) listens for «Ходор»; Porcupine was dropped (its free tier is not for this use, the owner chose open source). `listen.py` |
-| — | Only the owner's voice gives commands: a voiceprint (wespeaker CAM++), thresholds 0.35 / 0.45, lowered for debugging and to be raised again. A voice that is only "probably his" makes every send wait for «да» |
+| — | Only the owner's voice gives commands: a voiceprint (wespeaker CAM++), thresholds 0.40 / 0.50 (0.35 / 0.45 while debugging), on a profile of 23 of his phrases. A voice that is only "probably his" makes every send wait for «да» |
 | Session window on the wake word | Awake for 40 s after the wake word or the last exchange; the cloud speech-to-text gets audio only then |
 | Sessions named by space | Every session has a spoken name of its own, and the conversation has a focus: one session, set by code. `focus.py`, README "Names and the focus" |
 | Level 1 for an ordinary instruction | Level 1 only for a send to the session in focus; any other send waits for «да» with the full name read out |
@@ -183,8 +183,8 @@ answered it. Stopgap: the prompt tells Hodor to stay silent on speech not meant 
 
 - Not yet tried by the owner at the microphone: the focus, replies told on their own, the
   room-talk filter, the switch with his headphones, the spoken allowance warning.
-- Voiceprint thresholds are at their debugging values; re-enrol on all recordings and
-  raise them.
+- The voiceprint was measured against synthetic voices only; real other speakers are
+  still to be measured.
 - What a running Hodor does when the headphones go away.
 - «письм» is a risky stem, so drafting a letter asks for the code word.
 - Latency below ~2 s needs the API backend (kept optional; it speaks its reasoning aloud
