@@ -104,6 +104,17 @@ credits` prints how much is spent. While `hodor voice` runs it checks the accoun
 every 10 minutes, logs it, and says so once when 75, 90 and 97 percent are crossed; the
 model has the figure too («сколько осталось озвучки?»).
 
+## A local voice
+
+`HODOR_TTS=say` (in `~/.config/hodor/env`) makes Hodor speak with the macOS system voice
+instead of ElevenLabs: free, no allowance, made on this machine. `HODOR_SAY_VOICE` picks
+the voice (default `Milena`, the Russian voice every Mac has; better ones are downloaded
+in System Settings, Accessibility, Spoken Content, System Voice, Manage Voices) and
+`HODOR_SAY_RATE` its pace in words a minute. Each phrase is synthesized whole before it
+plays: about 0.6 s on an M4 Max whatever the length, so the first sound of an answer
+comes that much later. Recognition still goes through ElevenLabs. Remove the line to go
+back.
+
 ## Two front ends, one core
 
 Both are built and compared on the same Russian test scenarios:

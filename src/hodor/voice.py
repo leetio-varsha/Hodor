@@ -65,6 +65,9 @@ from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 # George (ElevenLabs premade); the owner picked it by ear on 2026-12-10. `hodor voices` auditions.
 VOICE = os.environ.get("HODOR_VOICE", "JBFqnCBsd6RMkjVDRZzb")
 TTS_MODEL = os.environ.get("HODOR_TTS_MODEL", "eleven_flash_v2_5")
+# Who speaks: "elevenlabs" (paid, a monthly allowance) or "say", the macOS system voice
+# (free, made on this machine; see local_tts.py). Recognition stays with ElevenLabs.
+TTS = os.environ.get("HODOR_TTS", "elevenlabs")
 # A short reply this soon after a turn verified as Yuri counts as "probably Yuri".
 TRUST_SECONDS = 30.0
 # Fillers before the phrase are common in speech: «Э-э-э, Ходор, спи».
@@ -385,10 +388,16 @@ async def run(
             keyterms=keyterms,
         )
     )
-    tts = ElevenLabsTTSService(
-        api_key=key,
-        settings=ElevenLabsTTSService.Settings(voice=VOICE, model=TTS_MODEL, language=Language.RU),
-    )
+    if TTS == "say":
+        from .local_tts import SAY_VOICE, SayTTSService
+
+        tts = SayTTSService()
+        print(f"[tts] голос этого компьютера: {SAY_VOICE} (без лимита и оплаты)", flush=True)
+    else:
+        tts = ElevenLabsTTSService(
+            api_key=key,
+            settings=ElevenLabsTTSService.Settings(voice=VOICE, model=TTS_MODEL, language=Language.RU),
+        )
     # Default turn strategies: VAD/transcription start the turn, Smart Turn v3 ends it.
     # Pipecat's own barge-in cuts the audio mid-word; interruptions are off and Hodor fades,
     # pauses and decides himself (see fade.py and _turn below).
