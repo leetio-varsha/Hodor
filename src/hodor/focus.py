@@ -181,6 +181,24 @@ _TO_HODOR = re.compile(
     r"подтвержд|дальше|ещ[её] раз|подробн|короче|целиком|перескажи|расскажи|стоп|спи\b)", re.IGNORECASE)
 
 
+# How long after the owner's last phrase to Hodor, or after Hodor's answer to it, his next
+# phrase still belongs to the same exchange.
+CONTINUE_SECONDS = 8.0
+EXCHANGE_SECONDS = 60.0
+
+
+def going_on(began: float, *, busy: bool, last_phrase: float, speech_end: float) -> bool:
+    """The owner is still talking with Hodor: he goes on before Hodor has answered, right
+    after his own last phrase, or right after Hodor's answer to it. People dictate in
+    pieces («у нас платный сервис… и там квота… как сделать это локально?»), and no piece
+    of such a thought has Hodor's name or a word of his trade in it (the owner's run,
+    2026-12-11: the middle of a dictated question was dropped as room talk, and after
+    «Ладно, не отправляю» so was the whole new wording)."""
+    if busy or began - last_phrase < CONTINUE_SECONDS:
+        return True
+    return began - last_phrase < EXCHANGE_SECONDS and began < speech_end + CONTINUE_SECONDS
+
+
 def asks_hodor(text: str, focus: "Focus | None") -> bool:
     """The phrase is a request to Hodor by its own words: his name, a verb of his trade
     («скажи», «прочитай», «что она ответила»), or a pointer at the session in focus."""
