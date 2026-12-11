@@ -288,3 +288,19 @@ def test_the_read_back_leaves_the_note_out(monkeypatch):
         assert "голосовой" not in " ".join(said) and "голосовой" not in h._gate_note
 
     asyncio.run(main())
+
+
+def test_hodors_own_name_names_no_session():
+    ss = [Session("t1", "Home / 1", "claude-code", "working", None, "Hodor голосовой ассистент", None, "sp1", "tb1"),
+          Session("t2", "Home / 2", "claude-code", "done", None, "Письмо Роману", None, "sp1", "tb2")]
+    name_sessions(ss)
+    assert named("Окей, слушай, Ходора, подскажи", ss) is None
+    assert named("Ходор, что там в письме Роману?", ss).address == "t2"
+    assert named("Что там в письме Роману, Ходор?", ss).address == "t2"
+    # said as a session's name, it names it
+    assert named("Эй, Ходор, там в Home сессию про Ходор", ss).address == "t1"
+    assert named("Напиши в сессию Ходор", ss).address == "t1"
+    # its other words still name it
+    assert named("Что там в голосовом ассистенте?", ss).address == "t1"
+    # and a phrase is not for Hodor just because a session carries his name
+    assert not focus.for_hodor("да там ходор опять молчит", ss, None)

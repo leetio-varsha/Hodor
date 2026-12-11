@@ -104,6 +104,22 @@ _COMMON = ("сесс", "вклад", "терминал", "агент", "скаж
            "спрос", "отправ", "слов", "сдела", "посмотр", "провер", "session", "agent")
 
 
+# Hodor's own name, as recognition writes it. Said to call him it names no session:
+# «Ходора, подскажи» moved the focus to a session titled «Hodor голосовой ассистент»
+# (the owner's live run, 2026-12-11). After one of these words it is a session's name:
+# «в Home сессию про Ходор», «напиши в сессию Ходор» are how he calls that session.
+_HODOR = re.compile(r"[хв][оа]д[оаеё]р\w*|h[oa]dd?[oe]r\w*")
+_BEFORE_A_NAME = ("про", "в", "во", "к", "у", "о", "об", "на", "для", "из", "от", "с")
+
+
+def _heard(text: str) -> list[str]:
+    """The words of a phrase that can name a session: all but Hodor's name said as a call."""
+    words = [w.lower() for w in _WORD.findall(text)]
+    return [w for i, w in enumerate(words)
+            if not _HODOR.fullmatch(w)
+            or (i > 0 and (words[i - 1] in _BEFORE_A_NAME or words[i - 1].startswith("сесси")))]
+
+
 def _stem(word: str) -> str | None:
     """A word with its ending cut, to meet its other cases («Зории» ~ «Зория»)."""
     w = word.lower()
@@ -124,7 +140,7 @@ def named(text: str, ss: list):
     called aloud by (the rest of its spoken name), when no neighbour shares them. Words of
     the title that are not in the name do not count: «удали все файлы в папке» said to one
     session moved the focus to another, titled «Список файлов в папке»."""
-    heard = [w.lower() for w in _WORD.findall(text)]
+    heard = _heard(text)
 
     def hits(stems: set[str]) -> int:
         return sum(1 for st in stems if any(w.startswith(st) for w in heard))
@@ -172,7 +188,7 @@ def for_hodor(text: str, ss: list, focus: "Focus | None") -> bool:
     microphone is open without the wake word."""
     if _TO_HODOR.search(text) or (focus and same_one(text)):
         return True
-    heard = [w.lower() for w in _WORD.findall(text)]
+    heard = _heard(text)
     stems = set()
     for s in ss:
         if s.state is not None:
