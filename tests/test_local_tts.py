@@ -30,3 +30,11 @@ def test_an_unknown_voice_is_refused_at_the_start():
 
     with pytest.raises(RuntimeError, match="NoSuchVoiceAtAll"):
         SayTTSService(voice="NoSuchVoiceAtAll")
+
+
+def test_quote_marks_are_not_given_to_the_voice():
+    from hodor.local_tts import for_say
+
+    assert for_say("Отправить в Home: «смерджи пулл-реквест»? Скажи «подтверждаю».") == \
+        "Отправить в Home: смерджи пулл-реквест? Скажи подтверждаю."
+    assert for_say('Он сказал "да" и “нет”.') == "Он сказал да и нет."
