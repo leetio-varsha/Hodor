@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1224 466" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">How Hodor works</title>
+<desc id="d">Microphone, wake word and voiceprint, turn detection, speech to text, focus, Claude. What Claude wants to send passes the confirmation gate, then Herdr, then the agent session. Answers and agents' news go to text to speech and the headphones.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#8A8F99"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#F3B34C"/></marker></defs>
+<rect width="1224" height="466" rx="18" fill="#15171B"/>
+<rect x="24" y="40" width="130" height="70" rx="35" fill="#15171B" stroke="#6A5540" stroke-width="2"/>
+<text x="89.0" y="81.0" text-anchor="middle" font-size="18" font-weight="600" fill="#E8D9BC">Microphone</text>
+<rect x="190" y="40" width="186" height="70" rx="9" fill="#262A31" stroke="#4A505B" stroke-width="2"/>
+<text x="283.0" y="71.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Wake word</text>
+<text x="283.0" y="93.0" text-anchor="middle" font-size="15" fill="#A9ADB5">and voiceprint</text>
+<rect x="412" y="40" width="186" height="70" rx="9" fill="#262A31" stroke="#4A505B" stroke-width="2"/>
+<text x="505.0" y="71.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Turn detection</text>
+<text x="505.0" y="93.0" text-anchor="middle" font-size="15" fill="#A9ADB5">Silero VAD, Smart Turn</text>
+<rect x="634" y="40" width="170" height="70" rx="9" fill="#15171B" stroke="#8FA3C7" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="719.0" y="71.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Speech to text</text>
+<text x="719.0" y="93.0" text-anchor="middle" font-size="15" fill="#A9B6CF">Scribe v2 Realtime</text>
+<rect x="840" y="40" width="150" height="70" rx="9" fill="#262A31" stroke="#4A505B" stroke-width="2"/>
+<text x="915.0" y="71.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Focus</text>
+<text x="915.0" y="93.0" text-anchor="middle" font-size="15" fill="#A9ADB5">which session?</text>
+<rect x="1026" y="40" width="150" height="70" rx="9" fill="#15171B" stroke="#8FA3C7" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="1101.0" y="71.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Claude Haiku</text>
+<text x="1101.0" y="93.0" text-anchor="middle" font-size="15" fill="#A9B6CF">six tools</text>
+<path d="M154 75 H187" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<path d="M376 75 H409" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<path d="M598 75 H631" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<path d="M804 75 H837" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<path d="M990 75 H1023" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<rect x="976" y="180" width="200" height="70" rx="9" fill="#F3B34C" stroke="#F3B34C" stroke-width="2"/>
+<text x="1076.0" y="211.0" text-anchor="middle" font-size="18" font-weight="600" fill="#1B1508">Confirmation gate</text>
+<text x="1076.0" y="233.0" text-anchor="middle" font-size="15" fill="#4A3610">plain code, not a prompt</text>
+<path d="M1101 110 V177" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<text x="1090" y="154" text-anchor="end" font-size="15" fill="#C9C0AE">wants to send</text>
+<rect x="634" y="180" width="150" height="70" rx="9" fill="#262A31" stroke="#4A505B" stroke-width="2"/>
+<text x="709.0" y="221.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Herdr CLI</text>
+<path d="M976 215 H787" fill="none" stroke="#F3B34C" stroke-width="2" marker-end="url(#b)"/>
+<text x="880" y="205" text-anchor="middle" font-size="15" fill="#F6C46B">stop / yes / code word</text>
+<rect x="412" y="180" width="186" height="70" rx="35" fill="#15171B" stroke="#6A5540" stroke-width="2"/>
+<text x="505.0" y="221.0" text-anchor="middle" font-size="18" font-weight="600" fill="#E8D9BC">Agent sessions</text>
+<path d="M634 215 H601" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<rect x="412" y="320" width="186" height="70" rx="9" fill="#15171B" stroke="#8FA3C7" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="505.0" y="351.0" text-anchor="middle" font-size="18" font-weight="600" fill="#F2EBDD">Text to speech</text>
+<text x="505.0" y="373.0" text-anchor="middle" font-size="15" fill="#A9B6CF">ElevenLabs or local</text>
+<path d="M505 250 V317" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<text x="516" y="294" text-anchor="start" font-size="15" fill="#C9C0AE">finished, waiting, reply</text>
+<rect x="190" y="320" width="130" height="70" rx="35" fill="#15171B" stroke="#6A5540" stroke-width="2"/>
+<text x="255.0" y="361.0" text-anchor="middle" font-size="18" font-weight="600" fill="#E8D9BC">Headphones</text>
+<path d="M412 355 H323" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<path d="M1176 75 H1200 V355 H601" fill="none" stroke="#8A8F99" stroke-width="2" marker-end="url(#a)"/>
+<text x="1090" y="345" text-anchor="middle" font-size="15" fill="#C9C0AE">answers</text>
+<rect x="24" y="428" width="22" height="16" rx="4" fill="#262A31" stroke="#4A505B" stroke-width="2"/>
+<text x="56" y="442" text-anchor="start" font-size="15" fill="#C9C0AE">on this Mac</text>
+<rect x="164" y="428" width="22" height="16" rx="4" fill="#15171B" stroke="#8FA3C7" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="196" y="442" text-anchor="start" font-size="15" fill="#C9C0AE">cloud service; hears nothing until the wake word</text>
+</svg>
