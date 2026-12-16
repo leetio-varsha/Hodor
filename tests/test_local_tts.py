@@ -48,6 +48,7 @@ def _has(path):
 
 @pytest.mark.skipif(not _has("silero/v5_ru.pt"), reason="needs the Silero model")
 def test_silero_speaks_latin_names_and_numbers_through_speakable():
+    pytest.importorskip("torch", reason="needs the local-tts group")
     from hodor.local_tts import SileroTTSService
     from hodor.speakable import speakable
 
@@ -62,6 +63,7 @@ def test_silero_speaks_latin_names_and_numbers_through_speakable():
 
 @pytest.mark.skipif(not _has("piper/ru_RU-dmitri-medium.onnx"), reason="needs the Piper voice")
 def test_piper_speaks_and_names_the_voices_it_has():
+    pytest.importorskip("piper", reason="needs the local-tts group")
     from hodor.local_tts import PiperLocalTTSService
 
     pcm, rate = PiperLocalTTSService(voice="dmitri")._synth("Привет, я на связи.")

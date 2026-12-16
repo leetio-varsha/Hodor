@@ -1,13 +1,13 @@
 """Front end B: Hodor by voice through a Pipecat pipeline on this Mac.
 
   microphone -> ElevenLabs Scribe v2 Realtime (speech to text)
-             -> Silero VAD + Smart Turn v3 (has Yuri finished his sentence?)
+             -> Silero VAD + Smart Turn v3 (has the owner finished the sentence?)
              -> Hodor core (gate + Claude on the subscription, core.py)
              -> ElevenLabs Flash (text to speech) -> headphones
 
-Barge-in: when Yuri starts talking, whatever Hodor is saying stops.
+Barge-in: when the owner starts talking, whatever Hodor is saying stops.
 
-Hodor sleeps until "Эй, Ходор" in Yuri's voice and answers only Yuri's voice (listen.py);
+Hodor sleeps until "Эй, Ходор" in the owner's voice and answers only that voice (listen.py);
 asleep, no audio leaves the Mac. `hodor voice --open` skips both (a quiet room only).
 "Ходор, спи" puts him back to sleep.
 """
@@ -61,14 +61,13 @@ from .focus import for_hodor, going_on, spoken_names  # noqa: F401 — spoken_na
 from .gate import Level, answer
 from .listen import SAMPLE_RATE, Ear, Voice, verdict, words_besides_name
 
-# Brian: deep, calm, multilingual. Any premade voice id works (HODOR_VOICE).
-# George (ElevenLabs premade); the owner picked it by ear on 2026-12-10. `hodor voices` auditions.
+# George (ElevenLabs premade), picked by ear. Any voice id works (HODOR_VOICE); `hodor voices` auditions.
 VOICE = os.environ.get("HODOR_VOICE", "JBFqnCBsd6RMkjVDRZzb")
 TTS_MODEL = os.environ.get("HODOR_TTS_MODEL", "eleven_flash_v2_5")
 # Who speaks: "elevenlabs" (paid, a monthly allowance) or a voice made on this machine,
 # free: "silero", "piper" or "say" (see local_tts.py). Recognition stays with ElevenLabs.
 TTS = os.environ.get("HODOR_TTS", "elevenlabs")
-# A short reply this soon after a turn verified as Yuri counts as "probably Yuri".
+# A short reply this soon after a turn verified as the owner's counts as "probably the owner".
 TRUST_SECONDS = 30.0
 # Fillers before the phrase are common in speech: «Э-э-э, Ходор, спи».
 _BYE = re.compile(
@@ -535,7 +534,7 @@ async def run(
     talk = {"user_speaking": False, "last_user": 0.0, "turn_from": 0.0, "voice": False, "voice_at": 0.0, "ducked": False,
             "asked": False}
 
-    def addressed(text: str, voice: Voice = Voice.YURI) -> bool:
+    def addressed(text: str, voice: Voice = Voice.OWNER) -> bool:
         """Whether a phrase heard while awake is for Hodor. Right after the wake word, with
         his name in it, in answer to his question, or going on with what was just said, it
         is. Later in the awake time the owner may be talking to someone else: then it must
@@ -544,7 +543,7 @@ async def run(
         if not ear or re.search(r"ходор", text, re.IGNORECASE):
             return True
         reads_as_his = lambda: for_hodor(text, hodor.sessions_seen or seen, hodor.current_focus())  # noqa: E731
-        sure = voice is Voice.YURI
+        sure = voice is Voice.OWNER
         p = hodor.pending
         if p and not sure:
             # An action waits for «да», and the voice may be someone else's (a video in the
@@ -804,7 +803,7 @@ async def run(
         last_phrase[0] = time.monotonic()
         turn["task"] = asyncio.create_task(handle(text, voice))
 
-    last_yuri = [0.0]
+    last_owner = [0.0]
 
     @user.event_handler("on_user_turn_started")
     async def _turn_started(*_args):
@@ -832,7 +831,7 @@ async def run(
             print(f"[just the name] {text}", flush=True)
             asyncio.create_task(greet(NAME_DELAY))
             return
-        voice = Voice.YURI
+        voice = Voice.OWNER
         if ear:
             # The turn's audio: estimated from the transcript (~12 letters a second) plus the
             # time recognition and turn detection take; the turn-start event comes too late.
@@ -845,12 +844,12 @@ async def run(
                 since = min(since, ear.wake_from)
             score = ear.score(since=since)
             voice = verdict(score)
-            if voice is Voice.YURI:
-                last_yuri[0] = now
-            elif voice is Voice.SHORT and now - last_yuri[0] < TRUST_SECONDS:
+            if voice is Voice.OWNER:
+                last_owner[0] = now
+            elif voice is Voice.SHORT and now - last_owner[0] < TRUST_SECONDS:
                 voice = Voice.UNSURE  # a short reply right after a verified turn
             if voice is Voice.OTHER:
-                print(f"[ignored, not Yuri: {score:.2f}] {text}", flush=True)
+                print(f"[ignored, not the owner: {score:.2f}] {text}", flush=True)
                 let_go()
                 return
             if voice is Voice.SHORT and not command and not hodor.pending:

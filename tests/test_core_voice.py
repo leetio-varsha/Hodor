@@ -50,7 +50,7 @@ def test_unsure_voice_cannot_confirm_code_word():
 
 def test_sure_voice_confirms_code_word():
     h, said, sent = setup(Level.CODE_WORD)
-    run(h.hear("подтверждаю, отправляй", voice="yuri"))
+    run(h.hear("подтверждаю, отправляй", voice="owner"))
     assert sent == [1]
 
 
@@ -85,7 +85,7 @@ def test_window_opens_after_the_read_back_was_heard(monkeypatch):
 
 
 def test_yes_during_the_window_sends_now():
-    for voice in ("yuri", "short"):
+    for voice in ("owner", "short"):
         h, said, sent = setup(Level.WINDOW)
         run(h.hear("да", voice=voice))
         assert sent == [1] and h.pending is None

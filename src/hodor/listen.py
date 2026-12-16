@@ -1,18 +1,19 @@
-"""Who Hodor listens to: the wake word, and only Yuri's voice. All of it runs on this Mac.
+"""Who Hodor listens to: the wake word, and only the owner's voice. All of it runs on this Mac.
 
 Asleep, the microphone's audio stops here: nothing reaches Scribe or Claude, and a small
 Russian streaming recognizer (sherpa-onnx, Vosk small ru, int8) transcribes it locally and
 wakes on the word «Ходор». An English keyword spotter was tried first and dropped: it heard
-"Hey Hodor" as "holder" / "hotter" and missed the Russian «Эй, Ходор». The wake phrase must also be Yuri's
-voice: a speaker embedding (WeSpeaker CAM++, ONNX) compared with the voiceprint made by
+"Hey Hodor" as "holder" / "hotter" and missed the Russian «Эй, Ходор». The wake phrase must also be in the
+owner's voice: a speaker embedding (WeSpeaker CAM++, ONNX) compared with the voiceprint made by
 `hodor enroll`. Awake, audio goes on to speech recognition, and each finished turn is
 scored again: someone else's voice is ignored, an unsure score raises the confirmation
-level. Hodor falls asleep after AWAKE_SECONDS without a turn from Yuri.
+level. Hodor falls asleep after AWAKE_SECONDS without a turn from the owner.
 
 The voiceprint decides whom Hodor listens to, not what is allowed: a recording or a cloned
 voice can pass it. The gate's code word still guards the dangerous actions.
 
-Models (official k2-fsa/sherpa-onnx releases) live in ~/.config/hodor/models:
+Models (official k2-fsa/sherpa-onnx releases, fetched by scripts/fetch-models.sh) live in
+~/.config/hodor/models:
   asr-ru/  sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16  (release asr-models)
   wespeaker_en_voxceleb_CAM++.onnx                             (release speaker-recongition-models)
 """
@@ -32,8 +33,8 @@ MODELS = HOME / "models"
 PROFILE = HOME / "voice.npy"
 SAMPLE_RATE = 16000
 AWAKE_SECONDS = float(os.environ.get("HODOR_AWAKE", "40"))
-# Cosine similarity of a whole turn to the voiceprint. Below LOW: not Yuri. Between: probably
-# Yuri, ask first. Set with the owner on 2026-12-11, for the profile rebuilt that day from
+# Cosine similarity of a whole turn to the voiceprint. Below LOW: not the owner. Between:
+# probably the owner, ask first. Set with the owner on 2026-12-11, for the profile rebuilt that day from
 # his enrolment phrases and 17 of his recordings (23 rows). Measured on those recordings,
 # leave-one-out, whole phrases and 2 s pieces: he is "sure" 91% of the time and "unsure"
 # 7% here; 96% / 2% at the 0.35 / 0.45 used while debugging; 87% / 9% (4% rejected) at
@@ -93,8 +94,8 @@ MIN_SECONDS = 0.5  # less speech than this cannot be told apart at all
 
 
 class Voice(Enum):
-    YURI = "yuri"        # sure
-    UNSURE = "unsure"    # likely Yuri: act only with a spoken "да"
+    OWNER = "owner"      # sure
+    UNSURE = "unsure"    # likely the owner: act only with a spoken "да"
     SHORT = "short"      # too little speech to tell ("да", "стоп"): only an answer to a question
     OTHER = "other"      # someone else: ignore
 
@@ -104,7 +105,7 @@ def verdict(score: float | None) -> Voice:
         return Voice.SHORT
     if score < LOW:
         return Voice.OTHER
-    return Voice.YURI if score >= HIGH else Voice.UNSURE
+    return Voice.OWNER if score >= HIGH else Voice.UNSURE
 
 
 def floats(data: bytes) -> np.ndarray:
@@ -188,7 +189,7 @@ class Ear:
         self.awake_until = 0.0
 
     def feed(self, chunk: bytes) -> str | None:
-        """Takes a chunk. "wake" when «Эй, Ходор» was just said in Yuri's voice, "stop" when
+        """Takes a chunk. "wake" when «Эй, Ходор» was just said in the owner's voice, "stop" when
         a stop word was said (asleep: anywhere in a phrase; awake: alone), else None."""
         now = time.monotonic()
         audio = floats(chunk)
@@ -260,7 +261,7 @@ class Ear:
             self._dbg_n, self._dbg_peak = 0, 0.0
 
     def score(self, since: float) -> float | None:
-        """Similarity to Yuri's voiceprint of the audio heard since `since` (monotonic s)."""
+        """Similarity to the owner's voiceprint of the audio heard since `since` (monotonic s)."""
         chunks = [a for t, a in self._recent if t >= since]
         if not chunks:
             return None
@@ -287,7 +288,7 @@ PROMPTS = [
 
 
 def enroll() -> None:
-    """Record Yuri's voiceprint from the microphone and save it to PROFILE (mode 600)."""
+    """Record the owner's voiceprint from the microphone and save it to PROFILE (mode 600)."""
     import pyaudio
 
     from .voice import _device
@@ -321,7 +322,7 @@ def enroll() -> None:
     if len(embeddings) < 3:
         raise SystemExit("Мало записей, попробуй ещё раз.")
     profile = np.stack(embeddings)
-    # How each phrase scores against the rest: Yuri's own range, to set LOW/HIGH by.
+    # How each phrase scores against the rest: the owner's own range, to set LOW/HIGH by.
     own = [Voiceprint.similarity(e, np.delete(profile, i, axis=0)) for i, e in enumerate(embeddings)]
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     if PROFILE.exists():
