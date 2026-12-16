@@ -95,7 +95,7 @@ through ElevenLabs.
 
 | `HODOR_TTS` | `HODOR_LOCAL_VOICE` | A phrase takes | |
 |---|---|---|---|
-| `silero` | `eugene` (default), `aidar`, `baya`, `xenia`, `kseniya` | 0.03 s | CC BY-NC |
+| `silero` | `eugene` (default), `aidar`, `baya`, `xenia`, `kseniya` | 0.03 s | CC BY-NC-SA 4.0 |
 | `piper` | `dmitri` (default), `denis`, `ruslan`, `irina` | 0.06 s | slips on some words |
 | `say` | `HODOR_SAY_VOICE`, default `Milena` | 0.7 s | the macOS voice; nothing to install |
 

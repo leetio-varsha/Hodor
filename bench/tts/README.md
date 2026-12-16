@@ -24,9 +24,18 @@ of it is Whisper's own misses on invented project names, so compare rows, not ab
 | ESpeech (F5-TTS), 16 steps | 1.98 s | 2.58 s | 4.2% |
 | ESpeech (F5-TTS), 32 steps | 3.62 s | 4.51 s | 5.1% |
 
+Making the text readable first is worth more than the choice of engine. Words lost, the same
+phrases given as they are and through `speakable`:
+
+| | As it is | Through `speakable` |
+|---|---|---|
+| Silero, five voices | 13 to 20% | 2 to 7% |
+| Piper, four voices | 16 to 30% | 7 to 11% |
+| macOS Milena | 18% | 7% |
+
 What the numbers led to:
 
-- **The text matters more than the engine.** Silero drops Latin words and digits without a
+- **Prepare the text.** Silero drops Latin words and digits without a
   sound: "Zoria ждёт тебя" came out as "ждёт тебя". Piper garbles Latin names. Milena reads
   « aloud as "backslash". Hence `speakable`: names to Cyrillic, numbers to words, no quotes.
 - Silero and Piper are fast enough for a conversation and are wired in (`HODOR_TTS`).
@@ -34,8 +43,21 @@ What the numbers led to:
   for speech that has to start at once. Not wired in.
 - Milena was rejected by ear. How natural a voice is, no row of this table says.
 
-Raw figures: [`results-2026-12-11.json`](results-2026-12-11.json). The scripts have been
-tidied since, and two phrases reworded; the engines and the method are the same.
+## Listen and check
+
+- [`listen.html`](listen.html): 11 voices by 7 phrases with players; open it from a clone.
+- [`samples-2026-12-11/`](samples-2026-12-11): the same clips as MP3.
+- [`results-2026-12-11.json`](results-2026-12-11.json): the table above.
+- [`raw/`](raw): every timing, and what Whisper heard for each phrase, before
+  (`*-plain.json`) and after (`*-speakable.json`) the text was prepared.
+
+Left out: the audio of Milena and Irina, whose terms do not clearly allow it, and the
+transcripts of two phrases that named private projects (they still count in the totals). The
+scripts have been tidied since and those two phrases reworded; the method is the same. The
+samples keep their voices' licenses, not this repository's: Silero, and ESpeech cloned from
+it, CC BY-NC-SA 4.0; Piper Ruslan CC BY-NC-SA 4.0; Piper Dmitri and Denis come from CC0 data.
+
+## Run it again
 
 ```sh
 scripts/fetch-models.sh silero && scripts/fetch-models.sh piper

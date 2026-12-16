@@ -3,7 +3,7 @@
 HODOR_TTS picks who speaks instead of ElevenLabs:
 
 - `silero`: Silero v5, made for Russian (voices eugene, aidar: male; baya, xenia,
-  kseniya: female). About 0.03 s a phrase on an M4 Max. CC BY-NC: not for a product.
+  kseniya: female). About 0.03 s a phrase on an M4 Max. CC BY-NC-SA 4.0: not for a product.
 - `piper`: Piper voices (dmitri, denis, ruslan: male; irina: female). About 0.06 s.
 - `say`: the macOS system voice. About 0.7 s a phrase; the owner turned Milena down by ear.
 

@@ -1,0 +1,132 @@
+[
+ {
+  "engine": "say-milena",
+  "load_s": 0.66,
+  "short_s": 0.628,
+  "median_s": 0.704,
+  "long_s": 0.721,
+  "rtf": 0.131,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "piper-dmitri",
+  "load_s": 0.7,
+  "short_s": 0.014,
+  "median_s": 0.057,
+  "long_s": 0.079,
+  "rtf": 0.011,
+  "first_chunk_s": 0.04,
+  "failed": []
+ },
+ {
+  "engine": "piper-denis",
+  "load_s": 0.14,
+  "short_s": 0.013,
+  "median_s": 0.06,
+  "long_s": 0.077,
+  "rtf": 0.011,
+  "first_chunk_s": 0.042,
+  "failed": []
+ },
+ {
+  "engine": "piper-ruslan",
+  "load_s": 0.12,
+  "short_s": 0.008,
+  "median_s": 0.055,
+  "long_s": 0.073,
+  "rtf": 0.011,
+  "first_chunk_s": 0.039,
+  "failed": []
+ },
+ {
+  "engine": "piper-irina",
+  "load_s": 0.12,
+  "short_s": 0.014,
+  "median_s": 0.069,
+  "long_s": 0.099,
+  "rtf": 0.011,
+  "first_chunk_s": 0.057,
+  "failed": []
+ },
+ {
+  "engine": "silero-eugene",
+  "load_s": 1.59,
+  "short_s": 0.011,
+  "median_s": 0.028,
+  "long_s": 0.035,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-aidar",
+  "load_s": 0.46,
+  "short_s": 0.01,
+  "median_s": 0.034,
+  "long_s": 0.046,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-baya",
+  "load_s": 0.46,
+  "short_s": 0.01,
+  "median_s": 0.034,
+  "long_s": 0.046,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-xenia",
+  "load_s": 0.43,
+  "short_s": 0.01,
+  "median_s": 0.031,
+  "long_s": 0.044,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-kseniya",
+  "load_s": 0.43,
+  "short_s": 0.01,
+  "median_s": 0.033,
+  "long_s": 0.045,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "espeech-nfe32",
+  "load_s": 23.96,
+  "short_s": 1.83,
+  "median_s": 3.619,
+  "long_s": 4.511,
+  "rtf": 0.93,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "espeech-nfe16",
+  "load_s": 1.3,
+  "short_s": 1.191,
+  "median_s": 1.976,
+  "long_s": 2.584,
+  "rtf": 0.483,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "espeech-nfe8",
+  "load_s": 0.58,
+  "short_s": 0.564,
+  "median_s": 1.02,
+  "long_s": 1.238,
+  "rtf": 0.246,
+  "first_chunk_s": null,
+  "failed": []
+ }
+]
