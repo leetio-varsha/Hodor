@@ -22,7 +22,8 @@ recordings/
 .DS_Store
 
 # Output of bench/tts
-bench/tts/samples*/
+bench/tts/samples/
+bench/tts/samples-raw/
 bench/tts/results.json
 bench/tts/results-raw.json
 bench/tts/scores.json

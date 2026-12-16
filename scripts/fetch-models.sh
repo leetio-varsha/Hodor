@@ -2,7 +2,7 @@
 # Download the models Hodor runs on this machine, and check them.
 #
 #   scripts/fetch-models.sh                 the ear: wake word and voiceprint (55 MB)
-#   scripts/fetch-models.sh silero          a local voice: Silero v5 Russian (139 MB, CC BY-NC)
+#   scripts/fetch-models.sh silero          a local voice: Silero v5 Russian (139 MB, CC BY-NC-SA 4.0)
 #   scripts/fetch-models.sh piper [voice]   a local voice: Piper; dmitri, denis, ruslan, irina (60 MB)
 #
 # A file that is already there and whole is left alone.

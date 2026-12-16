@@ -124,5 +124,5 @@ docs/         USAGE  ·  DESIGN (decisions and what came of them)  ·  STATUS
 ## License
 
 MIT, see [LICENSE](LICENSE). The models are downloaded separately under their own licenses;
-the Silero voices are CC BY-NC (no commercial use), and `piper-tts`, an optional
+the Silero voices are CC BY-NC-SA 4.0 (no commercial use; so are most samples in `bench/tts`), and `piper-tts`, an optional
 dependency, is GPL-3.0.

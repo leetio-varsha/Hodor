@@ -1,0 +1,102 @@
+[
+ {
+  "engine": "say-milena",
+  "load_s": 0.78,
+  "short_s": 0.595,
+  "median_s": 0.686,
+  "long_s": 0.731,
+  "rtf": 0.129,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "piper-dmitri",
+  "load_s": 0.35,
+  "short_s": 0.014,
+  "median_s": 0.051,
+  "long_s": 0.081,
+  "rtf": 0.011,
+  "first_chunk_s": 0.042,
+  "failed": []
+ },
+ {
+  "engine": "piper-denis",
+  "load_s": 0.11,
+  "short_s": 0.013,
+  "median_s": 0.057,
+  "long_s": 0.078,
+  "rtf": 0.011,
+  "first_chunk_s": 0.048,
+  "failed": []
+ },
+ {
+  "engine": "piper-ruslan",
+  "load_s": 0.11,
+  "short_s": 0.009,
+  "median_s": 0.051,
+  "long_s": 0.078,
+  "rtf": 0.011,
+  "first_chunk_s": 0.041,
+  "failed": []
+ },
+ {
+  "engine": "piper-irina",
+  "load_s": 0.11,
+  "short_s": 0.014,
+  "median_s": 0.068,
+  "long_s": 0.097,
+  "rtf": 0.01,
+  "first_chunk_s": 0.057,
+  "failed": []
+ },
+ {
+  "engine": "silero-eugene",
+  "load_s": 8.06,
+  "short_s": 0.01,
+  "median_s": 0.023,
+  "long_s": 0.028,
+  "rtf": 0.007,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-aidar",
+  "load_s": 0.45,
+  "short_s": 0.01,
+  "median_s": 0.026,
+  "long_s": 0.034,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-baya",
+  "load_s": 0.5,
+  "short_s": 0.01,
+  "median_s": 0.027,
+  "long_s": 0.038,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-xenia",
+  "load_s": 0.43,
+  "short_s": 0.01,
+  "median_s": 0.025,
+  "long_s": 0.031,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ },
+ {
+  "engine": "silero-kseniya",
+  "load_s": 0.43,
+  "short_s": 0.01,
+  "median_s": 0.026,
+  "long_s": 0.033,
+  "rtf": 0.006,
+  "first_chunk_s": null,
+  "failed": []
+ }
+]

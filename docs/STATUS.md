@@ -35,7 +35,8 @@ picking it up again, or for lifting parts out.
 ## Open decisions
 
 1. **Which local voice.** Silero (Aidar lost the fewest words, Eugene is the default) is fast
-   enough to replace the paid one; it has to be picked by ear.
+   enough to replace the paid one; it has to be picked by ear:
+   [`bench/tts/listen.html`](../bench/tts/listen.html).
 2. **Local recognition.** Still ElevenLabs Scribe. Without a local replacement Hodor is not
    fully offline. Not investigated.
 3. **Which backend.** The API is about half a second faster per turn and billed per token;
