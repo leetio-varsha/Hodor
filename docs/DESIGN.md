@@ -3,7 +3,7 @@
 The decisions of 2026-12-09 and what came of them. Facts about outside services carry a
 source; anything not checked is marked "unverified". The sections below "State" are the
 plan as it was written; where the build went another way, a line says so. How to use
-what exists is in the README.
+what exists is in [USAGE.md](USAGE.md); what is left is in [STATUS.md](STATUS.md).
 
 ## State on 2026-12-11
 
@@ -14,7 +14,7 @@ Front end B is the one in use; front end A was not built (deferred by the owner)
 | Wake word: Porcupine or openWakeWord | A local Russian recognizer (sherpa-onnx, Vosk small ru) listens for «Ходор»; Porcupine was dropped (its free tier is not for this use, the owner chose open source). `listen.py` |
 | — | Only the owner's voice gives commands: a voiceprint (wespeaker CAM++), thresholds 0.40 / 0.50 (0.35 / 0.45 while debugging), on a profile of 23 of his phrases. A voice that is only "probably his" makes every send wait for «да» |
 | Session window on the wake word | Awake for 40 s after the wake word or the last exchange; the cloud speech-to-text gets audio only then |
-| Sessions named by space | Every session has a spoken name of its own, and the conversation has a focus: one session, set by code. `focus.py`, README "Names and the focus" |
+| Sessions named by space | Every session has a spoken name of its own, and the conversation has a focus: one session, set by code. `focus.py`, USAGE.md "Names and the focus" |
 | Level 1 for an ordinary instruction | Level 1 only for a send to the session in focus; any other send waits for «да» with the full name read out |
 | Sent as Hodor's terminal | Sent as the owner typed it (no `<hc from>` mark): agents refused to act on a peer's message. Hodor's gate is then the only guard |
 | — | A session in focus that answers is told without being asked; its first message carries a note asking for a short answer in plain text |
@@ -30,8 +30,6 @@ end of his phrase to Hodor's first sound): first phrase 3.8 s, a send mid-dialog
 a status question 1.6 s; speech-to-text is 0.2-0.4 s of that. The model call was the slow
 part: the Agent SDK client loaded every connector of the account (405 tools, ~325,000
 tokens a call) until `strict_mcp_config` cut it to Hodor's six tools (~5,000 tokens).
-
-Still open: see the end of this file.
 
 ## Goal
 
@@ -60,7 +58,7 @@ mic -> wake word (local) -> VAD + turn detection -> speech-to-text
 
 ## Brain and tools
 
-Claude through the **Claude Agent SDK on Yuri's Claude subscription**, not an API key. Since
+Claude through the **Claude Agent SDK on the owner's Claude subscription**, not an API key. Since
 2026-06-15 Pro/Max plans carry a monthly Agent SDK credit that covers the Agent SDK and
 `claude -p` (https://support.claude.com/en/articles/15036540-use-the-agent-sdk-with-your-claude-plan);
 API keys are for products serving other people
@@ -82,7 +80,7 @@ Short spoken-style Russian turns, time to the first text token:
 
 First connect ~4 s cold, ~0.2 s warm (once per Hodor start). Expected voice-to-voice with
 Haiku/low: speech-to-text finalisation + ~1.1 s + first TTS audio, roughly 1.5-2 s; to
-measure end to end. Note: with `setting_sources=[]` a Sonnet answer still addressed Yuri by
+measure end to end. Note: with `setting_sources=[]` a Sonnet answer still addressed the owner by
 name, so some account or memory context reaches the session anyway (cause unverified).
 
 Tools over Herdr's CLI:
@@ -143,7 +141,7 @@ Proactive announcements watch agent status through `herdr-app ls`.
 - `src/hodor/core.py`: one persistent Agent SDK session with five in-process tools
   (list/read/send/show/open). Tools that act only queue a `Pending`; Hodor speaks the
   read-back itself and the model's words after queuing are dropped. The prompt forbids
-  replacing Yuri's request with another command (seen in testing: a merge request turned
+  replacing the owner's request with another command (seen in testing: a merge request turned
   into a "safe" status check).
 - `src/hodor/announcer.py`: a session turning done / blocked / error, held for 2 s, is
   announced with its status line; the same message is not repeated within 60 s.
@@ -165,11 +163,13 @@ drops context frames -> ElevenLabs Flash v2.5 (voice George, `HODOR_VOICE`) -> o
 comes from the aggregator's interruptions. A session ends after `HODOR_IDLE` s (300) without
 speech or on «Ходор, спи».
 
-First live run: the whole chain worked, and it showed why the wake word comes first: the
+First live run (before the wake word): the whole chain worked, and it showed why the wake word comes first: the
 microphone took in a conversation in the room, sent it to Scribe and Claude, and Hodor
 answered it. Stopgap: the prompt tells Hodor to stay silent on speech not meant for him
 (checked in text). Also fixed: Hodor spoke in the feminine; now masculine, no name.
 
+
+## The plan of 2026-12-09
 
 1. Core: Herdr tools, gate, announcements (done, text); wake word and the Herdr toggle next.
 2. Front end A on the core (ElevenLabs agent; Claude as its LLM — whether Claude is in
@@ -178,19 +178,6 @@ answered it. Stopgap: the prompt tells Hodor to stay silent on speech not meant 
    in Claude, Scribe and ElevenLabs TTS).
 4. Same Russian scenario set for both: hesitations ("эээ, скажи... нет, Зории"),
    barge-in, wrong-session ambiguity, latency voice-to-voice.
-
-## Open
-
-- Not yet tried by the owner at the microphone: the focus, replies told on their own, the
-  room-talk filter, the switch with his headphones, the spoken allowance warning.
-- The voiceprint was measured against synthetic voices only; real other speakers are
-  still to be measured.
-- What a running Hodor does when the headphones go away.
-- «письм» is a risky stem, so drafting a letter asks for the code word.
-- Latency below ~2 s needs the API backend (kept optional; it speaks its reasoning aloud
-  and needs a prompt fix first).
-- Front end A, a real call with Tiho, and work without headphones (echo cancellation):
-  deferred.
 
 ## Sources
 

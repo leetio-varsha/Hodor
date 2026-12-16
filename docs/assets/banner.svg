@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-labelledby="t d">
+<title id="t">Hodor</title>
+<desc id="d">A voice waveform reaches a door left ajar; past the door it is lit. Text: Hodor. Talk to your coding agents. Nothing risky gets past him without your word.</desc>
+<defs>
+<linearGradient id="light" x1="0" x2="1"><stop offset="0" stop-color="#F3B34C" stop-opacity=".34"/><stop offset="1" stop-color="#F3B34C" stop-opacity="0"/></linearGradient>
+<linearGradient id="wood" x1="0" x2="1"><stop offset="0" stop-color="#3A2F27"/><stop offset="1" stop-color="#55432F"/></linearGradient>
+</defs>
+<rect width="1280" height="400" rx="18" fill="#15171B"/>
+<text x="72" y="172" font-family="Georgia, 'Times New Roman', serif" font-size="104" font-weight="700" fill="#F2EBDD" letter-spacing="-2">Hodor</text>
+<text x="76" y="232" font-family="Georgia, 'Times New Roman', serif" font-size="27" fill="#C9C0AE">Talk to your coding agents.</text>
+<text x="76" y="270" font-family="Georgia, 'Times New Roman', serif" font-size="27" fill="#C9C0AE">Nothing risky gets past him</text>
+<text x="76" y="308" font-family="Georgia, 'Times New Roman', serif" font-size="27" fill="#C9C0AE">without your word.</text>
+<g fill="#7C7F86" opacity="1"><rect x="520" y="186.7" width="6" height="26.5" rx="3"/><rect x="534" y="179.9" width="6" height="40.2" rx="3"/><rect x="548" y="163.8" width="6" height="72.4" rx="3"/><rect x="562" y="163.0" width="6" height="74.0" rx="3"/><rect x="576" y="158.3" width="6" height="83.4" rx="3"/><rect x="590" y="158.6" width="6" height="82.8" rx="3"/><rect x="604" y="174.3" width="6" height="51.5" rx="3"/><rect x="618" y="180.7" width="6" height="38.5" rx="3"/><rect x="632" y="174.8" width="6" height="50.3" rx="3"/><rect x="646" y="155.0" width="6" height="90.1" rx="3"/><rect x="660" y="161.5" width="6" height="77.0" rx="3"/><rect x="674" y="149.5" width="6" height="101.0" rx="3"/><rect x="688" y="156.4" width="6" height="87.3" rx="3"/><rect x="702" y="139.7" width="6" height="120.6" rx="3"/><rect x="716" y="155.7" width="6" height="88.5" rx="3"/><rect x="730" y="181.4" width="6" height="37.2" rx="3"/><rect x="744" y="181.4" width="6" height="37.1" rx="3"/><rect x="758" y="167.4" width="6" height="65.2" rx="3"/><rect x="772" y="164.8" width="6" height="70.3" rx="3"/><rect x="786" y="164.7" width="6" height="70.6" rx="3"/><rect x="800" y="177.8" width="6" height="44.3" rx="3"/><rect x="814" y="188.5" width="6" height="23.0" rx="3"/></g>
+<path d="M938 74 L1280 20 L1280 380 L938 326 Z" fill="url(#light)"/>
+<rect x="852" y="66" width="94" height="268" fill="#F3B34C"/>
+<path d="M852 66 L916 44 L916 356 L852 334 Z" fill="url(#wood)"/>
+<path d="M864 86 L904 73 L904 182 L864 186 Z M864 212 L904 216 L904 327 L864 314 Z" fill="none" stroke="#7A6145" stroke-width="2.5"/>
+<circle cx="906" cy="200" r="5" fill="#F3B34C"/>
+<path d="M844 58 H954 V342 H946 V66 H852 V342 H844 Z" fill="#6A5540"/>
+<g fill="#F6C46B" opacity="1"><rect x="972" y="186.1" width="6" height="27.7" rx="3"/><rect x="986" y="184.5" width="6" height="31.0" rx="3"/><rect x="1000" y="171.6" width="6" height="56.9" rx="3"/><rect x="1014" y="164.8" width="6" height="70.4" rx="3"/><rect x="1028" y="172.1" width="6" height="55.8" rx="3"/><rect x="1042" y="174.4" width="6" height="51.1" rx="3"/><rect x="1056" y="181.0" width="6" height="38.0" rx="3"/><rect x="1070" y="152.9" width="6" height="94.2" rx="3"/><rect x="1084" y="146.0" width="6" height="107.9" rx="3"/><rect x="1098" y="137.4" width="6" height="125.2" rx="3"/><rect x="1112" y="148.4" width="6" height="103.3" rx="3"/><rect x="1126" y="160.0" width="6" height="80.0" rx="3"/><rect x="1140" y="183.2" width="6" height="33.6" rx="3"/><rect x="1154" y="179.1" width="6" height="41.7" rx="3"/><rect x="1168" y="157.9" width="6" height="84.3" rx="3"/><rect x="1182" y="159.3" width="6" height="81.3" rx="3"/><rect x="1196" y="175.9" width="6" height="48.3" rx="3"/></g>
+</svg>
