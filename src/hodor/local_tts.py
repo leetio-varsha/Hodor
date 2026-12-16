@@ -9,7 +9,8 @@ HODOR_TTS picks who speaks instead of ElevenLabs:
 
 HODOR_LOCAL_VOICE names the voice. Each phrase is synthesized whole and then played.
 Silero and Piper read only Russian letters, so the text goes through `speakable` first.
-The model files live in HODOR_TTS_DIR (default ~/.local/share/hodor/tts).
+The engines are an optional dependency group (`uv sync --group local-tts`); the model files
+live in HODOR_TTS_DIR (default ~/.local/share/hodor/tts), fetched by scripts/fetch-models.sh.
 """
 
 from __future__ import annotations
@@ -173,7 +174,7 @@ class SileroTTSService(_WholePhraseTTS):
             raise RuntimeError(f"у Silero нет голоса «{voice}»; есть: {', '.join(self.VOICES)}")
         path = TTS_DIR / "silero" / "v5_ru.pt"
         if not path.exists():
-            raise RuntimeError(f"нет модели Silero: положи {SILERO_URL} в {path}")
+            raise RuntimeError(f"нет модели Silero: запусти scripts/fetch-models.sh silero (или положи {SILERO_URL} в {path})")
         super().__init__(voice=voice, **kwargs)
         import torch
 
@@ -199,7 +200,7 @@ class PiperLocalTTSService(_WholePhraseTTS):
         path = TTS_DIR / "piper" / f"ru_RU-{voice}-medium.onnx"
         if not path.exists() or not path.with_suffix(".onnx.json").exists():
             have = ", ".join(sorted(p.name.split("-")[1] for p in (TTS_DIR / "piper").glob("ru_RU-*-medium.onnx"))) or "ни одного"
-            raise RuntimeError(f"нет голоса Piper «{voice}» в {path.parent} (есть: {have}); голоса: {PIPER_URL}")
+            raise RuntimeError(f"нет голоса Piper «{voice}» в {path.parent} (есть: {have}); скачать: scripts/fetch-models.sh piper {voice}; голоса: {PIPER_URL}")
         super().__init__(voice=voice, **kwargs)
         from piper import PiperVoice
 

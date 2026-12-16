@@ -1,7 +1,10 @@
 [project]
 name = "hodor"
 version = "0.1.0"
-description = "Add your description here"
+description = "Hands-free voice control for coding agent sessions, with a confirmation gate written in code"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["voice-assistant", "claude", "agents", "speech-to-text", "text-to-speech", "pipecat", "macos"]
 readme = "README.md"
 authors = [
     { name = "Yuri Varshavsky", email = "79846857+leetio-varsha@users.noreply.github.com" }
@@ -11,6 +14,7 @@ dependencies = [
     "anthropic>=1",
     "claude-agent-sdk>=0.2.190",
     "pipecat-ai[elevenlabs,local,local-smart-turn-v3,silero]>=1.18.0",
+    "sentencepiece>=0.2.3",
     "sherpa-onnx>=2.0.4",
 ]
 
@@ -21,19 +25,15 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
-    "sentencepiece>=0.2.3",
 ]
-# Speech made on this machine (HODOR_TTS=silero or piper, see local_tts.py). piper-tts is
-# GPL-3.0: fine for a tool run at home, a reason to keep it out of the package's own
-# dependencies.
+# Optional: speech made on this machine (HODOR_TTS=silero or piper, see local_tts.py), about
+# 1 GB installed: `uv sync --group local-tts`. piper-tts is GPL-3.0, a second reason to keep
+# it out of the package's own dependencies.
 local-tts = [
     "torch>=2.4",
-    "piper-tts>=1.3",
+    "piper-tts>=1.3,<2",
     "scipy>=1.13",
 ]
-
-[tool.uv]
-default-groups = ["dev", "local-tts"]
 
 [project.scripts]
 hodor = "hodor.cli:main"

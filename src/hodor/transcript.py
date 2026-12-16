@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 HOME = Path.home()
-# The personal account, the other minion profiles, and Claude Code on Kimi.
+# The default config folder, further accounts (one folder each), and Claude Code on Kimi.
 CONFIG_DIRS = [HOME / ".claude", *sorted((HOME / ".claude-profiles").glob("*")), HOME / ".claude-kimi"]
 TAIL_BYTES = 4 * 1024 * 1024  # transcripts reach tens of MB; the last reply is at the end
 

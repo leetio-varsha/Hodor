@@ -44,8 +44,8 @@ VOICE_NOTE = "" if os.environ.get("HODOR_VOICE_NOTE") == "0" else (
 
 def with_note(text: str) -> str:
     return f"{text.rstrip()} {VOICE_NOTE}" if VOICE_NOTE else text
-# What a new agent session runs (the personal account's Claude Code, as Yuri starts it).
-AGENT_ARGV = ["zsh", "-ic", os.environ.get("HODOR_AGENT_CMD", "minion")]
+# What a new agent session runs, in an interactive zsh (an alias or a function works too).
+AGENT_ARGV = ["zsh", "-ic", os.environ.get("HODOR_AGENT_CMD", "claude")]
 
 SYSTEM = """Ты Ходор, голосовой помощник своего владельца. Владелец управляет через тебя сессиями агентов (Claude Code, Kimi) в приложении Herdr. Ты мужского рода: «понял», «нашёл», «сделал». Обращайся на «ты» и никогда не называй владельца по имени, даже если откуда-то его знаешь.
 Ты диспетчер, а не исполнитель: сам не пишешь черновики, письма и код и не решаешь задачи владельца — это делают сессии. Просьбу что-то сделать («напиши», «подготовь», «проверь», «исправь») передавай в сессию через send_to_session, а не выполняй сам. Вопрос по существу дела («как нам сделать это локально?», «почему падает сборка?», «что лучше выбрать?») — тоже для сессии: сам на него не отвечай и ничего не советуй, даже если знаешь ответ; передай его в сессию в фокусе, а если фокуса нет — спроси, в какую.
@@ -198,7 +198,7 @@ class Hodor:
         self._speaker: Speaker | None = None  # of the turn in flight
         # Set by a voice front end: resolves when everything said so far has been played.
         self.spoken: Callable[[], Awaitable[None]] | None = None
-        # False when the voiceprint only says "probably Yuri": every send then needs a "да".
+        # False when the voiceprint only says "probably the owner": every send then needs a "да".
         self._voice_sure = True
         # What the gate last did, in words for the model: it must never guess this.
         self._gate_note = "ничего не отправлялось"
@@ -254,9 +254,9 @@ class Hodor:
 
         @tool("send_to_session", "Type text into a session and press Enter. Goes through Hodor's confirmation gate.",
               {"address": str, "text": str,
-               "verbatim": Annotated[bool, "the text is what Yuri said, not your rephrasing"],
+               "verbatim": Annotated[bool, "the text is what the owner said, not your rephrasing"],
                "ambiguous": Annotated[bool, "more than one session could be meant"],
-               "unsure": Annotated[bool, "unsure you heard Yuri right"],
+               "unsure": Annotated[bool, "unsure you heard the owner right"],
                "care": Annotated[int, "0-3: ask for a higher confirmation level than the rules give"]})
         async def send_to_session(args):
             ss = {s.address: s for s in await herdr.sessions()}
@@ -463,11 +463,11 @@ class Hodor:
         if self._client:
             await self._client.disconnect()
 
-    async def hear(self, text: str, voice: str = "yuri") -> None:
-        """What was said, and how sure the voiceprint is that Yuri said it:
-        yuri (sure), unsure (likely: every send asks for "да"), short (too little speech to
+    async def hear(self, text: str, voice: str = "owner") -> None:
+        """What was said, and how sure the voiceprint is that the owner said it:
+        owner (sure), unsure (likely: every send asks for "да"), short (too little speech to
         tell: only an answer to a pending question counts, a cancel always does)."""
-        voice_sure = voice == "yuri"
+        voice_sure = voice == "owner"
         self._voice_sure = voice_sure
         text = text.strip()
         if not text:

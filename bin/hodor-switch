@@ -21,8 +21,9 @@ on() {
   if live; then echo on; return 0; fi
   hc rm "$NAME" >/dev/null 2>&1  # the record of an earlier run that ended
   # An interactive zsh, as the owner starts it by hand: PATH for uv and the Bitwarden session.
+  # Torch and Piper (a local voice) are installed only when the settings ask for one.
   hc run --bg --no-parent --no-notify --name "$NAME" --cwd "$REPO" -- \
-    zsh -ic "set -a; [ -f '$CONF' ] && . '$CONF'; set +a; exec uv run hodor voice" >/dev/null 2>&1 \
+    zsh -ic "set -a; [ -f '$CONF' ] && . '$CONF'; set +a; g=(); [[ \${HODOR_TTS:-} == (silero|piper) ]] && g=(--group local-tts); exec uv run \$g hodor voice" >/dev/null 2>&1 \
     || { echo "failed: could not start a Herdr terminal"; return 1; }
   for _ in $(seq 1 60); do
     out="$(screen)"

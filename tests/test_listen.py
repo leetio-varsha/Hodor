@@ -6,8 +6,8 @@ def test_verdict():
     assert verdict(0.3) is Voice.OTHER
     assert verdict(0.39) is Voice.OTHER
     assert verdict(0.45) is Voice.UNSURE
-    assert verdict(0.5) is Voice.YURI
-    assert verdict(0.7) is Voice.YURI
+    assert verdict(0.5) is Voice.OWNER
+    assert verdict(0.7) is Voice.OWNER
 
 
 def test_words_besides_name():
