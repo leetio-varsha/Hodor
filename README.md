@@ -35,21 +35,7 @@ Hodor speaks and understands Russian; code and docs are in English.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  mic([Microphone]) --> ear
-  subgraph mac [On this Mac]
-    ear["Wake word + voiceprint<br/>sherpa-onnx"] --> turn["Turn detection<br/>Silero VAD, Smart Turn v3"]
-    focus["Focus<br/>which session is meant"]
-    gate{"Confirmation gate<br/>plain code"}
-    herdr["Herdr CLI"]
-  end
-  turn --> stt["Speech to text<br/>Scribe v2 Realtime"] --> focus --> llm["Claude Haiku<br/>six tools"]
-  llm -- "wants to send" --> gate
-  gate -- "stop / yes / code word" --> herdr --> agents([Agent sessions])
-  agents -- "done, waiting, error" --> say
-  llm -- "answers" --> say["Text to speech<br/>ElevenLabs, or local Silero / Piper"] --> phones([Headphones])
-```
+<p align="center"><img src="docs/assets/pipeline.svg" alt="Microphone, wake word and voiceprint, turn detection, speech to text, focus, Claude. What Claude wants to send passes the confirmation gate before it reaches an agent session; answers go to text to speech and the headphones." width="100%"></p>
 
 Asleep, no audio leaves the machine. The pipeline is [Pipecat](https://github.com/pipecat-ai/pipecat);
 the brain is the Claude Agent SDK on a Claude subscription, or the Claude API.
