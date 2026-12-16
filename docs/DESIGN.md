@@ -19,7 +19,7 @@ Front end B is the one in use; front end A was not built (deferred by the owner)
 | Sent as Hodor's terminal | Sent as the owner typed it (no `<hc from>` mark): agents refused to act on a peer's message. Hodor's gate is then the only guard |
 | — | A session in focus that answers is told without being asked; its first message carries a note asking for a short answer in plain text |
 | — | Speech while awake but not for Hodor (talk in the room) is dropped by code, not by the prompt |
-| Herdr toggle with off / listening / thinking / speaking | `bin/hodor-switch`, a label in the glass status bar (off / on) and ⌘⇧H. The finer states are not shown |
+| Herdr toggle with off / listening / thinking / speaking | `bin/hodor-switch`, a label in the glass status bar (off / on) and ⌘⇧H; both were taken out of Herdr when the project was parked, the script stays. The finer states were not shown |
 | Voice Brian | Voice George, picked by ear |
 | — | Speech allowance counter with spoken warnings. `credits.py` |
 | — | Rehearsals: the owner's recorded phrases played as the microphone, dry or against throwaway sessions. `rehearsal.py`, `scripts/rehearsal_summary.py` |
